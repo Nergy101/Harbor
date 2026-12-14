@@ -825,17 +825,45 @@ struct AgentModesInfo {
 #[tauri::command]
 async fn agent_mode_choices() -> Result<Vec<AgentModesInfo>, String> {
     let cfg = config::load_config().map_err(|e| e.to_string())?;
-    Ok(config::agent_mode_choices()
+    Ok(config::agent_list(&cfg)
         .into_iter()
-        .map(|(agent, _)| AgentModesInfo {
-            agent: agent.to_string(),
-            choices: config::mode_choices_for(&cfg, agent)
+        .map(|agent| {
+            let choices = config::mode_choices_for(&cfg, &agent)
                 .into_iter()
                 .map(|(value, label)| AgentModeOption { value, label })
-                .collect(),
-            custom: config::custom_modes(&cfg, agent),
+                .collect();
+            let custom = config::custom_modes(&cfg, &agent);
+            AgentModesInfo {
+                agent,
+                choices,
+                custom,
+            }
         })
         .collect())
+}
+
+/// Add an agent from the extended CLI catalog (awesome-cli-coding-agents) to
+/// the Agent modes list / folder agent pickers.
+#[tauri::command]
+async fn add_extra_agent(agent: String) -> Result<(), String> {
+    let a = config::agent_base(&agent);
+    if a.is_empty() {
+        return Err("agent name is required".into());
+    }
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    if !config::DEFAULT_AGENTS.contains(&a.as_str()) && !cfg.extra_agents.contains(&a) {
+        cfg.extra_agents.push(a);
+    }
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+/// Remove an extra agent (back to the 8 defaults).
+#[tauri::command]
+async fn remove_extra_agent(agent: String) -> Result<(), String> {
+    let a = config::agent_base(&agent);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    cfg.extra_agents.retain(|x| x != &a);
+    config::save_config(&cfg).map_err(|e| e.to_string())
 }
 
 /// Set the default mode for a coding agent (`None`/"" → its own default).
@@ -1329,6 +1357,8 @@ pub fn run() {
             set_agent_mode,
             add_agent_mode,
             remove_agent_mode,
+            add_extra_agent,
+            remove_extra_agent,
             get_bookmarks,
             set_bookmarks,
             repo_diff,

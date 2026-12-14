@@ -19,6 +19,11 @@ pub struct HarborConfig {
     /// session Harbor starts for that agent (spawn, resume, plan, agent tasks).
     #[serde(default)]
     pub agent_modes: HashMap<String, String>,
+    /// Additional coding agents the user added to the Settings → Agent modes
+    /// list (and folder/root agent pickers) from the extended catalog
+    /// (awesome-cli-coding-agents). The 8 defaults are always shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_agents: Vec<String>,
     /// User-added modes per coding agent, on top of the built-in list:
     /// `[[agent_modes_custom.vibe]] name = "think hard" args = "--thinking high"`.
     /// Selecting such a mode stores its `name` in `agent_modes.<agent>`.
@@ -161,6 +166,7 @@ pub fn default_config() -> HarborConfig {
         trackers: Trackers::default(),
         agent_modes: default_agent_modes(),
         agent_modes_custom: HashMap::new(),
+        extra_agents: Vec::new(),
     }
 }
 
@@ -271,6 +277,24 @@ pub fn custom_modes(cfg: &HarborConfig, cli: &str) -> Vec<AgentModeDef> {
         .or_else(|| cfg.agent_modes_custom.get(cli))
         .cloned()
         .unwrap_or_default()
+}
+
+/// The 8 default agents always shown in Settings → Agent modes.
+pub const DEFAULT_AGENTS: [&str; 8] = [
+    "claude", "vibe", "codex", "gemini", "opencode", "hermes", "copilot", "pi",
+];
+
+/// All agents to show: the 8 defaults followed by any `extra_agents` added by
+/// the user (deduplicated, preserving order).
+pub fn agent_list(cfg: &HarborConfig) -> Vec<String> {
+    let mut out: Vec<String> = DEFAULT_AGENTS.iter().map(|s| s.to_string()).collect();
+    for a in &cfg.extra_agents {
+        let a = agent_base(a);
+        if !a.is_empty() && !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    out
 }
 
 /// All mode choices for an agent: the built-in list plus any user-defined ones.

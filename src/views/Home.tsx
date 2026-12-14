@@ -11,6 +11,7 @@ import { HomeOverview } from "@/views/HomeOverview";
 import { HomeQuickActions } from "@/views/HomeQuickActions";
 import { HomeWorktrees } from "@/views/HomeWorktrees";
 import { AgentLogo } from "@/shell/AgentLogo";
+import { agentsWithExtras } from "@/lib/agentCatalog";
 import {
   agentForProject,
   agentForRoot,
@@ -20,7 +21,7 @@ import {
 } from "@/lib/agents";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
-const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes", "copilot", "pi"];
+
 
 /** Number of grid columns used by the Agents card at the current width. */
 function useAgentCols(): number {
@@ -457,7 +458,7 @@ export function Home() {
                             }
                           >
                             <option value="">no agent</option>
-                            {AGENTS.map((a) => (
+                            {agentsWithExtras(cfg?.extra_agents).map((a) => (
                               <option key={a} value={a}>
                                 {a}
                               </option>

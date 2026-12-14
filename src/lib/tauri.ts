@@ -162,6 +162,8 @@ export interface HarborConfig {
   trackers: TrackersConfig;
   /** Default CLI mode / permission policy per coding agent (e.g. vibe → smart-approve). */
   agent_modes?: Record<string, string>;
+  /** Agents added from the extended CLI catalog (awesome-cli-coding-agents). */
+  extra_agents?: string[];
 }
 
 export interface AgentModeOption {
@@ -236,6 +238,8 @@ export const api = {
   agentModeChoices: () => invoke<AgentModesInfo[]>("agent_mode_choices"),
   setAgentMode: (agent: string, mode: string | null) =>
     invoke<void>("set_agent_mode", { agent, mode }),
+  addExtraAgent: (agent: string) => invoke<void>("add_extra_agent", { agent }),
+  removeExtraAgent: (agent: string) => invoke<void>("remove_extra_agent", { agent }),
   addAgentMode: (agent: string, name: string, args: string) =>
     invoke<void>("add_agent_mode", { agent, name, args }),
   removeAgentMode: (agent: string, name: string) =>

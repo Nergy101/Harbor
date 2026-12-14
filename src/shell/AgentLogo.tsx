@@ -7,6 +7,7 @@
 //! dark, like svgl's "-dark" variants).
 import { Terminal } from "lucide-react";
 import { useHarbor } from "@/store";
+import { AGENT_ICONS } from "@/shell/agentIcons";
 import type { Theme } from "@/store";
 
 export interface AgentLogoProps {
@@ -198,6 +199,37 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
           aria-label="Hermes Agent"
           style={{ color: fg }}
           dangerouslySetInnerHTML={{ __html: HERMES_INNER }}
+        />
+      </span>
+    );
+  }
+  // Extended catalog (awesome-cli-coding-agents): svgl / website logos inlined
+  // in agentIcons.ts. Match by alphanumeric key: "amazon-q" → amazonq,
+  // "cursor-agent" → cursor, "cn" → continue…
+  const key = a.replace(/[^a-z0-9]/g, "");
+  const iconKey =
+    key === "cn"
+      ? "continue"
+      : AGENT_ICONS[key]
+        ? key
+        : (["qwen", "kilocode", "grok", "jcode", "cursor", "kimi", "amazonq", "devin", "cline", "aider", "continue", "goose", "roo", "gptme", "letta", "auggie"].find(
+            (k) => key.includes(k) || (key === "q" && k === "amazonq"),
+          ) ?? null);
+  if (iconKey) {
+    const def = AGENT_ICONS[iconKey];
+    const light = theme === "light";
+    const fg = light ? "#111111" : "#FFFFFF";
+    return (
+      <span className={className} style={{ display: "inline-flex", width: size, height: size }}>
+        <svg
+          viewBox={def.viewBox}
+          width={size}
+          height={size}
+          fill={def.mono ? fg : "none"}
+          style={def.mono ? { color: fg } : undefined}
+          aria-label={agent ?? undefined}
+          data-agent-logo={iconKey}
+          dangerouslySetInnerHTML={{ __html: def.mono ? def.html.replace(/__FG__/g, fg) : def.html }}
         />
       </span>
     );

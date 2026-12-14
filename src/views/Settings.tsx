@@ -7,10 +7,10 @@ import { api } from "@/lib/tauri";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { UpdatesPanel } from "@/views/UpdatesPanel";
 import { AgentModesSection } from "@/views/AgentModes";
+import { agentsWithExtras } from "@/lib/agentCatalog";
 import { useHarbor } from "@/store";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
-const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes", "copilot", "pi"];
 
 export function Settings() {
   const { settingsOpen, setSettingsOpen, theme, setTheme } = useHarbor();
@@ -158,7 +158,7 @@ export function Settings() {
                   }}
                 >
                   <option value="">no agent</option>
-                  {AGENTS.map((a) => (
+                  {agentsWithExtras(cfg?.extra_agents).map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
