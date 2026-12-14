@@ -12,8 +12,8 @@ mod git;
 mod indexer;
 mod procs;
 
-use procs::SharedProcs;
 use adapters::Board as _;
+use procs::SharedProcs;
 use serde::{Deserialize, Serialize};
 
 struct AppState {
@@ -59,7 +59,11 @@ async fn repo_diff(path: String, base: Option<String>) -> Result<git::RepoDiff, 
 }
 
 #[tauri::command]
-async fn file_diff(path: String, file: String, rev: Option<String>) -> Result<git::FileDiff, String> {
+async fn file_diff(
+    path: String,
+    file: String,
+    rev: Option<String>,
+) -> Result<git::FileDiff, String> {
     let p = std::path::PathBuf::from(&path);
     tokio::task::spawn_blocking(move || {
         git::file_diff(&p, &file, rev.as_deref().unwrap_or("HEAD")).map_err(|e| e.to_string())
@@ -102,9 +106,11 @@ async fn git_branches(path: String) -> Result<Vec<git::BranchInfo>, String> {
 #[tauri::command]
 async fn git_checkout(path: String, branch: String, create: bool) -> Result<String, String> {
     let repo = std::path::PathBuf::from(&path);
-    tokio::task::spawn_blocking(move || git::checkout(&repo, &branch, create).map_err(|e| e.to_string()))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || {
+        git::checkout(&repo, &branch, create).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -128,7 +134,14 @@ async fn create_worktree(path: String, branch: String) -> Result<String, String>
         // Block on the async trait via a current-thread runtime is overkill; call sync git path.
         let repo = std::path::PathBuf::from(&path);
         let out = std::process::Command::new("git")
-            .args(["worktree", "add", "-b", &branch, &format!("../{branch}"), "HEAD"])
+            .args([
+                "worktree",
+                "add",
+                "-b",
+                &branch,
+                &format!("../{branch}"),
+                "HEAD",
+            ])
             .current_dir(&repo)
             .output()
             .map_err(|e| e.to_string())?;
@@ -214,7 +227,11 @@ fn summarize_goal(text: &str) -> String {
 }
 
 #[tauri::command]
-async fn rename_session(state: State<'_, AppState>, id: u64, title: Option<String>) -> Result<(), String> {
+async fn rename_session(
+    state: State<'_, AppState>,
+    id: u64,
+    title: Option<String>,
+) -> Result<(), String> {
     state.procs.set_goal(id, title).map_err(|e| e.to_string())
 }
 
@@ -224,8 +241,16 @@ async fn session_write(state: State<'_, AppState>, id: u64, data: String) -> Res
 }
 
 #[tauri::command]
-async fn session_resize(state: State<'_, AppState>, id: u64, rows: u16, cols: u16) -> Result<(), String> {
-    state.procs.resize(id, rows, cols).map_err(|e| e.to_string())
+async fn session_resize(
+    state: State<'_, AppState>,
+    id: u64,
+    rows: u16,
+    cols: u16,
+) -> Result<(), String> {
+    state
+        .procs
+        .resize(id, rows, cols)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -270,7 +295,10 @@ fn record_history(db: &db::Db, cli: &str, cwd: &str, goal: Option<&str>) {
 /// Past sessions for a project (newest first), for the Sessions → History /
 /// Reopen / Fork menu.
 #[tauri::command]
-async fn session_history(state: State<'_, AppState>, cwd: String) -> Result<Vec<HistoryEntry>, String> {
+async fn session_history(
+    state: State<'_, AppState>,
+    cwd: String,
+) -> Result<Vec<HistoryEntry>, String> {
     let mut list: Vec<HistoryEntry> = state
         .db
         .get_kv("session_history")
@@ -290,7 +318,12 @@ fn agent_mode_args(cfg: &config::HarborConfig, cli: &str, args: &[String]) -> Ve
     };
     let flags = config::agent_mode_args(cli, Some(mode.as_str()));
     // If the caller's own args already specify a policy/mode, don't add ours.
-    let dup = flags.iter().any(|f| f.starts_with("--") && args.iter().any(|a| a == f || a.starts_with(&format!("{f}="))));
+    let dup = flags.iter().any(|f| {
+        f.starts_with("--")
+            && args
+                .iter()
+                .any(|a| a == f || a.starts_with(&format!("{f}=")))
+    });
     if dup {
         Vec::new()
     } else {
@@ -319,12 +352,16 @@ async fn resume_session(
         args.push("--fork-session".into());
     }
     // Per-agent default mode applies to resumed sessions too.
-    let mut args = {
+    let args = {
         let mut v = agent_mode_args(&cfg, &cli, &args);
         v.extend(args);
         v
     };
-    let goal = Some(if fork { format!("fork of last {cli}") } else { format!("resumed {cli}") });
+    let goal = Some(if fork {
+        format!("fork of last {cli}")
+    } else {
+        format!("resumed {cli}")
+    });
     record_history(&state.db, &cli, &cwd, goal.as_deref());
     state
         .procs
@@ -337,7 +374,10 @@ async fn resume_session(
 #[tauri::command]
 async fn open_in_terminal(path: String) -> Result<(), String> {
     // macOS: open Terminal.app at the directory.
-    let script = format!("tell application \"Terminal\" to do script \"cd {}\"", path.replace('"', "\\\""));
+    let script = format!(
+        "tell application \"Terminal\" to do script \"cd {}\"",
+        path.replace('"', "\\\"")
+    );
     let out = std::process::Command::new("osascript")
         .args(["-e", &script])
         .output()
@@ -423,7 +463,13 @@ async fn rescan(state: State<'_, AppState>) -> Result<indexer::ScanResult, Strin
     }
     state
         .db
-        .prune_missing(&result.projects.iter().map(|p| p.path.clone()).collect::<Vec<_>>())
+        .prune_missing(
+            &result
+                .projects
+                .iter()
+                .map(|p| p.path.clone())
+                .collect::<Vec<_>>(),
+        )
         .map_err(|e| e.to_string())?;
     Ok(result)
 }
@@ -469,7 +515,12 @@ struct AgentTaskResult {
 /// Owned repo state summarised for an agent prompt (dirty / ahead / behind / branch / changed files).
 fn repo_state_summary(repo: &std::path::Path, info: &git::ProjectInfo) -> String {
     let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("branch: {}", info.branch.clone().unwrap_or_else(|| "(detached / unknown)".into())));
+    lines.push(format!(
+        "branch: {}",
+        info.branch
+            .clone()
+            .unwrap_or_else(|| "(detached / unknown)".into())
+    ));
     if info.dirty {
         // List the changed paths so the agent knows exactly what is uncommitted.
         if let Ok(status) = git::run_op(repo, &["status", "--porcelain"]) {
@@ -535,11 +586,16 @@ async fn agent_task(
     let summary = info
         .as_ref()
         .map(|i| repo_state_summary(&repo, i))
-        .unwrap_or_else(|| "(not a git repository itself — a folder containing projects)".to_string());
-    let display_name = info
-        .as_ref()
-        .map(|i| i.name.clone())
-        .unwrap_or_else(|| cwd.trim_end_matches('/').rsplit('/').next().unwrap_or(&cwd).to_string());
+        .unwrap_or_else(|| {
+            "(not a git repository itself — a folder containing projects)".to_string()
+        });
+    let display_name = info.as_ref().map(|i| i.name.clone()).unwrap_or_else(|| {
+        cwd.trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or(&cwd)
+            .to_string()
+    });
 
     let prompt = match kind.as_str() {
         "ask" => format!(
@@ -597,7 +653,8 @@ async fn agent_task(
     let mut prompt = prompt;
     if let Some(extra_ctx) = context.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         if kind == "decide" {
-            prompt.push_str("\n\nHere are the repositories under this folder that need attention:\n");
+            prompt
+                .push_str("\n\nHere are the repositories under this folder that need attention:\n");
             prompt.push_str(extra_ctx);
             prompt.push_str("\n\nGo through each of these repositories, one by one (cd into it): inspect the uncommitted changes / ahead / behind state and clean it up the same careful way — commit with sensible message(s), sync with upstream if safe (never force-push, never reset or discard work), push if ahead — and leave it clean and synced. Skip any repository that is already clean and in sync. Report what you did per repository at the end.");
         } else {
@@ -672,7 +729,9 @@ async fn plan_work(
     let cfg = config::load_config().map_err(|e| e.to_string())?;
     // Ticket flow passes the root key explicitly: the planning session runs in
     // a worktree, which sits outside the configured root directory.
-    let root_key = root_key.filter(|k| cfg.roots.contains_key(k)).or_else(|| root_key_for(&repo_path));
+    let root_key = root_key
+        .filter(|k| cfg.roots.contains_key(k))
+        .or_else(|| root_key_for(&repo_path));
     let agent = root_key
         .as_ref()
         .and_then(|k| cfg.roots.get(k))
@@ -725,7 +784,10 @@ async fn get_bookmarks(state: State<'_, AppState>) -> Result<Vec<String>, String
 #[tauri::command]
 async fn set_bookmarks(state: State<'_, AppState>, paths: Vec<String>) -> Result<(), String> {
     let raw = serde_json::to_string(&paths).map_err(|e| e.to_string())?;
-    state.db.set_kv("bookmarks", &raw).map_err(|e| e.to_string())?;
+    state
+        .db
+        .set_kv("bookmarks", &raw)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -866,8 +928,10 @@ async fn all_worktrees(state: State<'_, AppState>) -> Result<Vec<WorktreeOvervie
             for w in trees {
                 // Skip the main worktree (the project dir itself) and its
                 // canonicalized twin; those aren't "extra" checkouts.
-                let wp = std::fs::canonicalize(&w.path).unwrap_or_else(|_| std::path::PathBuf::from(&w.path));
-                let pp = std::fs::canonicalize(&p.path).unwrap_or_else(|_| std::path::PathBuf::from(&p.path));
+                let wp = std::fs::canonicalize(&w.path)
+                    .unwrap_or_else(|_| std::path::PathBuf::from(&w.path));
+                let pp = std::fs::canonicalize(&p.path)
+                    .unwrap_or_else(|_| std::path::PathBuf::from(&p.path));
                 if wp == pp || w.path == p.path {
                     continue;
                 }
@@ -924,9 +988,15 @@ async fn list_presets(state: State<'_, AppState>) -> Result<Vec<CommandPreset>, 
 }
 
 #[tauri::command]
-async fn set_presets(state: State<'_, AppState>, presets: Vec<CommandPreset>) -> Result<(), String> {
+async fn set_presets(
+    state: State<'_, AppState>,
+    presets: Vec<CommandPreset>,
+) -> Result<(), String> {
     let raw = serde_json::to_string(&presets).map_err(|e| e.to_string())?;
-    state.db.set_kv("presets", &raw).map_err(|e| e.to_string())?;
+    state
+        .db
+        .set_kv("presets", &raw)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -950,7 +1020,10 @@ async fn get_saved_sessions(state: State<'_, AppState>) -> Result<Vec<SavedSessi
 }
 
 #[tauri::command]
-async fn set_saved_sessions(state: State<'_, AppState>, sessions: Vec<SavedSession>) -> Result<(), String> {
+async fn set_saved_sessions(
+    state: State<'_, AppState>,
+    sessions: Vec<SavedSession>,
+) -> Result<(), String> {
     // Cap the history so the kv row doesn't grow without bound.
     let mut sessions = sessions;
     if sessions.len() > 200 {
@@ -958,7 +1031,10 @@ async fn set_saved_sessions(state: State<'_, AppState>, sessions: Vec<SavedSessi
         sessions = sessions.split_off(sessions.len() - 200);
     }
     let raw = serde_json::to_string(&sessions).map_err(|e| e.to_string())?;
-    state.db.set_kv("saved_sessions", &raw).map_err(|e| e.to_string())?;
+    state
+        .db
+        .set_kv("saved_sessions", &raw)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -1035,25 +1111,25 @@ pub fn debug_scan() -> Result<usize, String> {
 }
 
 pub fn run() {
-/// Set the macOS dock icon to the Harbor anchor in dev too (in a bundled
-/// release the .icns from tauri.conf.json is used automatically).
-#[cfg(target_os = "macos")]
-fn set_dock_icon() {
-    use objc2::AllocAnyThread;
-    use objc2_app_kit::{NSApplication, NSImage};
-    use objc2_foundation::{MainThreadMarker, NSData};
-    static ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    unsafe {
-        let data = NSData::dataWithBytes_length(ICON.as_ptr() as *const _, ICON.len());
-        if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
-            let app = NSApplication::sharedApplication(mtm);
-            app.setApplicationIconImage(Some(&image));
+    /// Set the macOS dock icon to the Harbor anchor in dev too (in a bundled
+    /// release the .icns from tauri.conf.json is used automatically).
+    #[cfg(target_os = "macos")]
+    fn set_dock_icon() {
+        use objc2::AllocAnyThread;
+        use objc2_app_kit::{NSApplication, NSImage};
+        use objc2_foundation::{MainThreadMarker, NSData};
+        static ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        unsafe {
+            let data = NSData::dataWithBytes_length(ICON.as_ptr() as *const _, ICON.len());
+            if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+                let app = NSApplication::sharedApplication(mtm);
+                app.setApplicationIconImage(Some(&image));
+            }
         }
     }
-}
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -1084,9 +1160,15 @@ fn set_dock_icon() {
                     // Nudge so the webview re-lays-out at the new size (WKWebView
                     // otherwise keeps the pre-resize CSS viewport).
                     std::thread::sleep(std::time::Duration::from_millis(120));
-                    let _ = w.set_size(tauri::PhysicalSize::new(size.width - 1, size.height.saturating_sub(top as u32)));
+                    let _ = w.set_size(tauri::PhysicalSize::new(
+                        size.width - 1,
+                        size.height.saturating_sub(top as u32),
+                    ));
                     std::thread::sleep(std::time::Duration::from_millis(40));
-                    let _ = w.set_size(tauri::PhysicalSize::new(size.width, size.height.saturating_sub(top as u32)));
+                    let _ = w.set_size(tauri::PhysicalSize::new(
+                        size.width,
+                        size.height.saturating_sub(top as u32),
+                    ));
                 }
             }
 
@@ -1114,30 +1196,35 @@ fn set_dock_icon() {
                 };
                 let mut last = std::time::Instant::now() - Duration::from_secs(10);
                 loop {
-                    match rx.recv_timeout(Duration::from_secs(2)) {
-                        Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                            // Pick up runtime config changes (new/removed roots).
-                            let reconciled = watcher
-                                .as_mut()
-                                .map(|w| w.reconcile())
-                                .unwrap_or(false);
-                            if reconciled {
-                                last = std::time::Instant::now() - Duration::from_secs(10);
+                    // Ok(tick) or a timeout both mean "time to reconcile/rescan";
+                    // Disconnected means the sender is gone → stop the thread.
+                    if let Err(std::sync::mpsc::RecvTimeoutError::Disconnected) =
+                        rx.recv_timeout(Duration::from_secs(2))
+                    {
+                        break;
+                    }
+                    // Pick up runtime config changes (new/removed roots).
+                    let reconciled = watcher.as_mut().map(|w| w.reconcile()).unwrap_or(false);
+                    if reconciled {
+                        last = std::time::Instant::now() - Duration::from_secs(10);
+                    }
+                    if last.elapsed() >= Duration::from_secs(3) {
+                        last = std::time::Instant::now();
+                        if let Ok(result) = indexer::scan_roots() {
+                            for p in &result.projects {
+                                let _ = db_watcher.upsert_project(p);
                             }
-                            if last.elapsed() >= Duration::from_secs(3) {
-                                last = std::time::Instant::now();
-                                if let Ok(result) = indexer::scan_roots() {
-                                    for p in &result.projects {
-                                        let _ = db_watcher.upsert_project(p);
-                                    }
-                                    db_watcher
-                                        .prune_missing(&result.projects.iter().map(|p| p.path.clone()).collect::<Vec<_>>())
-                                        .ok();
-                                    let _ = handle.emit("projects://updated", &result.projects);
-                                }
-                            }
+                            db_watcher
+                                .prune_missing(
+                                    &result
+                                        .projects
+                                        .iter()
+                                        .map(|p| p.path.clone())
+                                        .collect::<Vec<_>>(),
+                                )
+                                .ok();
+                            let _ = handle.emit("projects://updated", &result.projects);
                         }
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                 }
             });
@@ -1217,7 +1304,11 @@ mod wt_age_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs() as i64;
-        assert!(now - t < 60, "fresh dir should look recent, got {}", now - t);
+        assert!(
+            now - t < 60,
+            "fresh dir should look recent, got {}",
+            now - t
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
@@ -1244,7 +1335,11 @@ mod wt_age_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs() as i64;
-        assert!(now - t > 25 * 86_400, "backdated should look old, got {}", now - t);
+        assert!(
+            now - t > 25 * 86_400,
+            "backdated should look old, got {}",
+            now - t
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

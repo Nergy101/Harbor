@@ -26,7 +26,9 @@ pub fn scan_roots() -> Result<ScanResult> {
     let mut keys: Vec<&String> = cfg.roots.keys().collect();
     keys.sort();
     for key in keys {
-        let Some(root_path) = expand_root(key) else { continue };
+        let Some(root_path) = expand_root(key) else {
+            continue;
+        };
         if !root_path.is_dir() {
             continue;
         }
@@ -46,7 +48,7 @@ pub fn scan_roots() -> Result<ScanResult> {
         }
     }
 
-    projects.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    projects.sort_by_key(|a| a.name.to_lowercase());
     Ok(ScanResult {
         projects,
         scanned_roots,
@@ -99,6 +101,7 @@ pub fn scan_git_dirs(root: &Path, max_depth: usize) -> Vec<PathBuf> {
 }
 
 /// Recursively find git repos up to `max_depth` under a root (used for deeper scans).
+#[allow(dead_code)]
 pub fn scan_deep(root: &Path, max_depth: usize) -> Vec<PathBuf> {
     scan_git_dirs(root, max_depth)
 }
@@ -109,6 +112,7 @@ pub fn scan_deep(root: &Path, max_depth: usize) -> Vec<PathBuf> {
 pub struct RootsWatcher {
     watcher: RecommendedWatcher,
     watched: HashSet<PathBuf>,
+    #[allow(dead_code)]
     tx: mpsc::Sender<()>,
 }
 

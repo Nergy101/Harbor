@@ -47,6 +47,7 @@ impl Default for SwrmBoardAdapter {
 #[derive(Debug, Deserialize)]
 struct Registry {
     #[serde(default)]
+    #[allow(dead_code)]
     active: Option<String>,
     #[serde(default)]
     boards: std::collections::HashMap<String, String>,
@@ -94,7 +95,7 @@ impl Board for SwrmBoardAdapter {
             }
         }
         let mut entries: Vec<(String, String)> = boards.into_iter().collect();
-        entries.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        entries.sort_by_key(|a| a.0.to_lowercase());
         for (name, path) in entries {
             let p = PathBuf::from(&path);
             let cards = self.cards(&p).await.unwrap_or_default();

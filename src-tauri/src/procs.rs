@@ -25,6 +25,7 @@ pub struct AgentSession {
 pub enum SessionStatus {
     Running,
     Exited,
+    #[allow(dead_code)]
     Killed,
 }
 
@@ -82,6 +83,7 @@ impl Procs {
             .collect()
     }
 
+    #[allow(dead_code)]
     pub fn spawn(&self, app: AppHandle, cli: &str, cwd: &str, args: &[String]) -> Result<u64> {
         self.spawn_with_goal(app, cli, cwd, args, None)
     }
@@ -123,9 +125,7 @@ impl Procs {
         let status = Arc::new(Mutex::new(SessionStatus::Running));
         {
             use base64::Engine as _;
-            let mut reader = master
-                .try_clone_reader()
-                .context("clone pty reader")?;
+            let mut reader = master.try_clone_reader().context("clone pty reader")?;
             let app = app.clone();
             let status = status.clone();
             std::thread::spawn(move || {

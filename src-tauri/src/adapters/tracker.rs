@@ -26,6 +26,7 @@ impl FromStr for TrackerKind {
 }
 
 impl TrackerKind {
+    #[allow(dead_code)]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Linear => "linear",
@@ -47,6 +48,7 @@ pub struct Issue {
 }
 
 #[async_trait]
+#[allow(dead_code)]
 pub trait Tracker: Send + Sync {
     fn kind(&self) -> TrackerKind;
     async fn fetch_issue(&self, id: &str) -> Result<Issue>;
@@ -97,11 +99,14 @@ fn github_number(id: &str) -> Option<&str> {
     if id.chars().all(|c| c.is_ascii_digit()) && !id.is_empty() {
         return Some(id);
     }
-    id.rsplit('-').next().filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    id.rsplit('-')
+        .next()
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn fetch_github_issue(repo_path: &std::path::Path, id: &str) -> Result<Issue> {
-    let num = github_number(id).ok_or_else(|| anyhow::anyhow!("GitHub needs a numeric issue number, got {id}"))?;
+    let num = github_number(id)
+        .ok_or_else(|| anyhow::anyhow!("GitHub needs a numeric issue number, got {id}"))?;
     let (ok, stdout, stderr) = run_in(
         repo_path,
         "gh",
@@ -141,7 +146,11 @@ fn fetch_github_issue(repo_path: &std::path::Path, id: &str) -> Result<Issue> {
         state: issue.state.to_lowercase(),
         url: Some(issue.url),
         branch: None,
-        body: if issue.body.trim().is_empty() { None } else { Some(issue.body) },
+        body: if issue.body.trim().is_empty() {
+            None
+        } else {
+            Some(issue.body)
+        },
         comments: issue.comments.into_iter().map(|c| c.body).collect(),
     })
 }
@@ -193,7 +202,11 @@ fn fetch_ado_issue(repo_path: &std::path::Path, id: &str) -> Result<Issue> {
         state: state.to_lowercase(),
         url,
         branch: None,
-        body: if desc.trim().is_empty() { None } else { Some(strip_html(&desc)) },
+        body: if desc.trim().is_empty() {
+            None
+        } else {
+            Some(strip_html(&desc))
+        },
         comments,
     })
 }
@@ -246,29 +259,53 @@ fn fetch_linear_issue(id: &str, _team: Option<&str>) -> Result<Issue> {
         .send()
         .map_err(|e| anyhow::anyhow!("Linear request failed: {e}"))?;
     let text = resp.text().unwrap_or_default();
-    let v: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| anyhow::anyhow!("Linear returned non-JSON: {}", text.chars().take(200).collect::<String>()))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+        anyhow::anyhow!(
+            "Linear returned non-JSON: {}",
+            text.chars().take(200).collect::<String>()
+        )
+    })?;
     if let Some(errs) = v.get("errors").and_then(|e| e.as_array()) {
         if !errs.is_empty() {
-            let msg = errs[0].get("message").and_then(|m| m.as_str()).unwrap_or("Linear error");
+            let msg = errs[0]
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or("Linear error");
             anyhow::bail!("Linear: {msg}");
         }
     }
-    let issue = v.pointer("/data/issue").ok_or_else(|| anyhow::anyhow!("Linear issue {id} not found"))?;
-    let title = issue.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let issue = v
+        .pointer("/data/issue")
+        .ok_or_else(|| anyhow::anyhow!("Linear issue {id} not found"))?;
+    let title = issue
+        .get("title")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     let state = issue
         .pointer("/state/name")
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_lowercase();
-    let url = issue.get("url").and_then(|x| x.as_str()).map(|s| s.to_string());
-    let body = issue.get("description").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let url = issue
+        .get("url")
+        .and_then(|x| x.as_str())
+        .map(|s| s.to_string());
+    let body = issue
+        .get("description")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     let comments = issue
         .pointer("/comments/nodes")
         .and_then(|x| x.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|c| c.get("body").and_then(|b| b.as_str()).map(|s| s.to_string()))
+                .filter_map(|c| {
+                    c.get("body")
+                        .and_then(|b| b.as_str())
+                        .map(|s| s.to_string())
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -278,7 +315,11 @@ fn fetch_linear_issue(id: &str, _team: Option<&str>) -> Result<Issue> {
         state,
         url,
         branch: None,
-        body: if body.trim().is_empty() { None } else { Some(body) },
+        body: if body.trim().is_empty() {
+            None
+        } else {
+            Some(body)
+        },
         comments,
     })
 }

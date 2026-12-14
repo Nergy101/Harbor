@@ -106,10 +106,9 @@ pub fn load_config_from(path: &Path) -> Result<HarborConfig> {
     if !path.exists() {
         return Ok(default_config());
     }
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("read {}", path.display()))?;
-    let cfg: HarborConfig = toml::from_str(&text)
-        .with_context(|| format!("parse {}", path.display()))?;
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let cfg: HarborConfig =
+        toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
     Ok(cfg)
 }
 
@@ -213,7 +212,11 @@ pub fn agent_mode_choices() -> Vec<(&'static str, Vec<(&'static str, &'static st
 /// flag); a missing key falls back to the built-in default modes.
 pub fn mode_for_agent(cfg: &HarborConfig, cli: &str) -> Option<String> {
     let base = cli.rsplit('/').next().unwrap_or(cli).to_lowercase();
-    match cfg.agent_modes.get(&base).or_else(|| cfg.agent_modes.get(cli)) {
+    match cfg
+        .agent_modes
+        .get(&base)
+        .or_else(|| cfg.agent_modes.get(cli))
+    {
         Some(m) => Some(m.clone()),
         None => default_agent_modes().get(&base).cloned(),
     }
@@ -280,7 +283,10 @@ mod mode_tests {
     #[test]
     fn vibe_smart_approve_default() {
         let cfg = default_config();
-        assert_eq!(cfg.agent_modes.get("vibe").map(String::as_str), Some("smart-approve"));
+        assert_eq!(
+            cfg.agent_modes.get("vibe").map(String::as_str),
+            Some("smart-approve")
+        );
         assert_eq!(
             agent_mode_args("vibe", Some("smart-approve")),
             vec!["--approval-policy".to_string(), "smart-approve".to_string()]

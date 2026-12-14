@@ -51,12 +51,14 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
     if let Ok(raw) = std::fs::read_to_string(dir.join("package.json")) {
         if let Ok(pkg) = serde_json::from_str::<serde_json::Value>(&raw) {
             let has = |name: &str| -> bool {
-                ["dependencies", "devDependencies", "peerDependencies"].iter().any(|sec| {
-                    pkg.get(sec)
-                        .and_then(|d| d.as_object())
-                        .map(|o| o.contains_key(name))
-                        .unwrap_or(false)
-                })
+                ["dependencies", "devDependencies", "peerDependencies"]
+                    .iter()
+                    .any(|sec| {
+                        pkg.get(sec)
+                            .and_then(|d| d.as_object())
+                            .map(|o| o.contains_key(name))
+                            .unwrap_or(false)
+                    })
             };
             let has_prefix = |prefix: &str| -> bool {
                 ["dependencies", "devDependencies"].iter().any(|sec| {
@@ -66,10 +68,12 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
                         .unwrap_or(false)
                 })
             };
-            let is_tauri = has_prefix("@tauri-apps/") || dir.join("src-tauri").join("Cargo.toml").exists();
+            let is_tauri =
+                has_prefix("@tauri-apps/") || dir.join("src-tauri").join("Cargo.toml").exists();
             // Frameworks, most specific first.
             if has("next") {
-                return Some(if is_tauri { "Next.js".into() } else { "Next.js".into() });
+                let _ = is_tauri;
+                return Some("Next.js".into());
             }
             if has("nuxt") || has("nuxt3") {
                 return Some("Nuxt".into());
@@ -138,7 +142,10 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
         }
     }
     // bare JS files without package.json → Node
-    if dir.join("index.js").exists() && !dir.join("Cargo.toml").exists() && !dir.join("pyproject.toml").exists() {
+    if dir.join("index.js").exists()
+        && !dir.join("Cargo.toml").exists()
+        && !dir.join("pyproject.toml").exists()
+    {
         return Some("Node".into());
     }
 
@@ -146,7 +153,12 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
     if let Ok(raw) = std::fs::read_to_string(dir.join("Cargo.toml")) {
         let low = raw.to_lowercase();
         // Tauri is decided by the presence of `tauri` in the manifest/deps.
-        if low.contains("tauri") && (dir.join("src-tauri").exists() || low.contains("tauri =") || low.contains("tauri-build") || low.contains("tauri-plugin")) {
+        if low.contains("tauri")
+            && (dir.join("src-tauri").exists()
+                || low.contains("tauri =")
+                || low.contains("tauri-build")
+                || low.contains("tauri-plugin"))
+        {
             return Some("Tauri".into());
         }
         if low.contains("axum") {
@@ -203,7 +215,9 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
 
     // --- Go / .NET / Ruby / Java / others ---------------------------------------
     if dir.join("go.mod").exists() {
-        let raw = std::fs::read_to_string(dir.join("go.mod")).unwrap_or_default().to_lowercase();
+        let raw = std::fs::read_to_string(dir.join("go.mod"))
+            .unwrap_or_default()
+            .to_lowercase();
         if raw.contains("gin-gonic/gin") {
             return Some("Gin".into());
         }
@@ -216,27 +230,36 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
         return Some(dn);
     }
     if dir.join("Gemfile").exists() {
-        let raw = std::fs::read_to_string(dir.join("Gemfile")).unwrap_or_default().to_lowercase();
+        let raw = std::fs::read_to_string(dir.join("Gemfile"))
+            .unwrap_or_default()
+            .to_lowercase();
         if raw.contains("rails") {
             return Some("Rails".into());
         }
         return Some("Ruby".into());
     }
     if dir.join("mix.exs").exists() {
-        let raw = std::fs::read_to_string(dir.join("mix.exs")).unwrap_or_default().to_lowercase();
+        let raw = std::fs::read_to_string(dir.join("mix.exs"))
+            .unwrap_or_default()
+            .to_lowercase();
         if raw.contains("phoenix") {
             return Some("Phoenix".into());
         }
         return Some("Elixir".into());
     }
-    if dir.join("pom.xml").exists() || dir.join("build.gradle").exists() || dir.join("build.gradle.kts").exists() {
+    if dir.join("pom.xml").exists()
+        || dir.join("build.gradle").exists()
+        || dir.join("build.gradle.kts").exists()
+    {
         return Some("Java".into());
     }
     if dir.join("Package.swift").exists() {
         return Some("Swift".into());
     }
     if dir.join("composer.json").exists() {
-        let raw = std::fs::read_to_string(dir.join("composer.json")).unwrap_or_default().to_lowercase();
+        let raw = std::fs::read_to_string(dir.join("composer.json"))
+            .unwrap_or_default()
+            .to_lowercase();
         if raw.contains("laravel/framework") {
             return Some("Laravel".into());
         }
@@ -258,12 +281,17 @@ fn csproj_files(dir: &Path) -> Vec<std::path::PathBuf> {
         if depth > 3 {
             return;
         }
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
             if p.is_dir() {
-                if matches!(name.as_str(), "bin" | "obj" | "node_modules" | ".git" | "dist") {
+                if matches!(
+                    name.as_str(),
+                    "bin" | "obj" | "node_modules" | ".git" | "dist"
+                ) {
                     continue;
                 }
                 walk(&p, depth + 1, out);
@@ -290,24 +318,41 @@ fn detect_dotnet(dir: &Path) -> Option<String> {
     // test projects when a solution mixes both.
     let mut kinds: Vec<&'static str> = Vec::new();
     for f in &files {
-        let Ok(raw) = std::fs::read_to_string(f) else { continue };
+        let Ok(raw) = std::fs::read_to_string(f) else {
+            continue;
+        };
         let low = raw.to_lowercase();
         let has = |needle: &str| low.contains(needle);
-        let fname = f.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let is_test = has("xunit") || has("nunit") || has("mstest") || has("microsoft.net.test.sdk")
-            || fname.ends_with(".tests.csproj") || fname.contains(".test");
+        let fname = f
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let is_test = has("xunit")
+            || has("nunit")
+            || has("mstest")
+            || has("microsoft.net.test.sdk")
+            || fname.ends_with(".tests.csproj")
+            || fname.contains(".test");
         let kind = if is_test {
-            if has("xunit") { "xUnit" }
-            else if has("nunit") { "NUnit" }
-            else if has("mstest") { "MSTest" }
-            else { ".NET Tests" }
+            if has("xunit") {
+                "xUnit"
+            } else if has("nunit") {
+                "NUnit"
+            } else if has("mstest") {
+                "MSTest"
+            } else {
+                ".NET Tests"
+            }
         } else if has("microsoft.azure.functions.worker") || has("microsoft.net.sdk.functions") {
             "Azure Functions"
         } else if has("modelcontextprotocol") {
             "MCP Server"
         } else if has("microsoft.maui") || has("usemaui") {
             "MAUI"
-        } else if has("microsoft.net.sdk.blazorwebassembly") || has("microsoft.aspnetcore.components") || has("blazor") {
+        } else if has("microsoft.net.sdk.blazorwebassembly")
+            || has("microsoft.aspnetcore.components")
+            || has("blazor")
+        {
             "Blazor"
         } else if has("useavalonia") || has("avalonia") {
             "Avalonia"
@@ -315,7 +360,8 @@ fn detect_dotnet(dir: &Path) -> Option<String> {
             "WPF"
         } else if has("usewindowsforms") {
             "WinForms"
-        } else if has("microsoft.net.sdk.web") || has("microsoft.aspnetcore") || has("swashbuckle") {
+        } else if has("microsoft.net.sdk.web") || has("microsoft.aspnetcore") || has("swashbuckle")
+        {
             "ASP.NET"
         } else if has("microsoft.entityframeworkcore") || has("microsoft.azure.cosmos") {
             "EF / Data"
@@ -369,7 +415,10 @@ pub fn scan_project(path: &Path, root: &Path) -> Result<ProjectInfo> {
         .unwrap_or(false);
 
     // Ahead/behind vs upstream.
-    let (ahead, behind) = match git(path, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]) {
+    let (ahead, behind) = match git(
+        path,
+        &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
+    ) {
         Ok(s) => {
             let parts: Vec<&str> = s.split_whitespace().collect();
             (
@@ -419,7 +468,9 @@ fn find_root_for(path: &Path) -> PathBuf {
             }
         }
     }
-    path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| path.to_path_buf())
+    path.parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -431,8 +482,11 @@ pub struct CommitInfo {
 }
 
 pub fn recent_log(path: &Path, n: usize) -> Result<Vec<CommitInfo>> {
-    let fmt = format!("%H%x1f%h%x1f%s%x1f%ct");
-    let out = git(path, &["log", &format!("-n{n}"), &format!("--pretty={fmt}")])?;
+    let fmt = "%H%x1f%h%x1f%s%x1f%ct".to_string();
+    let out = git(
+        path,
+        &["log", &format!("-n{n}"), &format!("--pretty={fmt}")],
+    )?;
     let mut commits = Vec::new();
     for line in out.lines() {
         let parts: Vec<&str> = line.split('\u{1f}').collect();
@@ -545,7 +599,7 @@ pub struct RepoDiff {
 /// the repo has no such branch or no merge base (e.g. unrelated histories).
 fn default_base(path: &Path) -> Option<(String, String)> {
     for cand in ["origin/main", "origin/master", "main", "master"] {
-        if let Some(sha) = git(path, &["merge-base", cand, "HEAD"]).ok() {
+        if let Ok(sha) = git(path, &["merge-base", cand, "HEAD"]) {
             if !sha.is_empty() {
                 return Some((cand.to_string(), sha));
             }
@@ -648,15 +702,21 @@ pub fn repo_diff(path: &Path, base: Option<&str>) -> RepoDiff {
         .map(|o| parse_name_status(&o))
         .unwrap_or_default();
 
-    let mut status_of: std::collections::HashMap<String, (String, Option<String>)> = std::collections::HashMap::new();
+    let mut status_of: std::collections::HashMap<String, (String, Option<String>)> =
+        std::collections::HashMap::new();
     for (p, st, old) in name_status {
         status_of.insert(p, (st, old));
     }
 
     for (old, p, add, del) in numstat {
-        let (status, old_path) = status_of
-            .remove(&p)
-            .unwrap_or((if old.is_some() { "renamed".into() } else { "modified".into() }, old.clone()));
+        let (status, old_path) = status_of.remove(&p).unwrap_or((
+            if old.is_some() {
+                "renamed".into()
+            } else {
+                "modified".into()
+            },
+            old.clone(),
+        ));
         files.push(DiffFile {
             path: p,
             old_path,
@@ -685,7 +745,10 @@ pub fn repo_diff(path: &Path, base: Option<&str>) -> RepoDiff {
 
     // Untracked files come from a second listing; keep a stable order: tracked
     // first (diff order), then untracked sorted by path.
-    let tracked_len = files.iter().position(|f| f.untracked).unwrap_or(files.len());
+    let tracked_len = files
+        .iter()
+        .position(|f| f.untracked)
+        .unwrap_or(files.len());
     files[tracked_len..].sort_by(|a, b| a.path.cmp(&b.path));
 
     RepoDiff {
@@ -704,12 +767,18 @@ fn count_untracked_lines(full: &Path) -> (i64, i64) {
     if !meta.is_file() || meta.len() > 1_000_000 {
         return (0, 0);
     }
-    let Ok(bytes) = std::fs::read(full) else { return (0, 0) };
+    let Ok(bytes) = std::fs::read(full) else {
+        return (0, 0);
+    };
     if bytes.contains(&0) {
         return (0, 0);
     }
     let count = bytes.iter().filter(|&&b| b == b'\n').count() as i64;
-    let count = if bytes.is_empty() || bytes.last() == Some(&b'\n') { count } else { count + 1 };
+    let count = if bytes.is_empty() || bytes.last() == Some(&b'\n') {
+        count
+    } else {
+        count + 1
+    };
     (count, 0)
 }
 
@@ -769,7 +838,10 @@ fn parse_unified(out: &str, file: &str) -> FileDiff {
             if let Some(h) = cur.take() {
                 hunks.push(h);
             }
-            cur = Some(DiffHunk { header: line.to_string(), lines: Vec::new() });
+            cur = Some(DiffHunk {
+                header: line.to_string(),
+                lines: Vec::new(),
+            });
         } else if let Some(h) = cur.as_mut() {
             // Keep everything inside a hunk (context, add, del, no-newline marker).
             h.lines.push(line.to_string());
@@ -778,7 +850,10 @@ fn parse_unified(out: &str, file: &str) -> FileDiff {
     if let Some(h) = cur.take() {
         hunks.push(h);
     }
-    FileDiff { path: file.to_string(), hunks }
+    FileDiff {
+        path: file.to_string(),
+        hunks,
+    }
 }
 
 /// Run a git subcommand in the repo and return trimmed stdout (or stderr on failure).
@@ -815,7 +890,12 @@ pub struct BranchInfo {
 pub fn branches(path: &Path) -> Result<Vec<BranchInfo>> {
     let out = git(
         path,
-        &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"],
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)",
+            "refs/heads",
+        ],
     )?;
     let current = current_branch(path);
     Ok(out

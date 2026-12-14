@@ -1,4 +1,5 @@
 //! WorktreeTool adapter — worktrunk (`wt`) with a plain-`git worktree` fallback.
+#![allow(dead_code)]
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use std::path::Path;
@@ -36,7 +37,12 @@ fn run(cmd: &str, args: &[&str], dir: &Path) -> Result<String> {
 impl WorktreeTool for WorktrunkTool {
     async fn list(&self, repo: &Path) -> Result<Vec<WorktreeInfo>> {
         // Prefer `wt list` when available, else git worktree list.
-        if Command::new("wt").arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
+        if Command::new("wt")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
             // `wt list` output is human-oriented; use git porcelain for structure.
             git::list_worktrees(repo)
         } else {
@@ -45,17 +51,31 @@ impl WorktreeTool for WorktrunkTool {
     }
 
     async fn create(&self, repo: &Path, branch: &str) -> Result<String> {
-        if Command::new("wt").arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
+        if Command::new("wt")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
             run("wt", &["switch", "--create", branch], repo)
         } else {
-            run("git", &["worktree", "add", "-b", branch, &branch, "HEAD"], repo)?;
+            run(
+                "git",
+                &["worktree", "add", "-b", branch, branch, "HEAD"],
+                repo,
+            )?;
             // git worktree add -b <branch> <path> — we need a path; use ../<branch>
             Ok(format!("../{branch}"))
         }
     }
 
     async fn remove(&self, repo: &Path, branch: &str) -> Result<()> {
-        if Command::new("wt").arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
+        if Command::new("wt")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
             run("wt", &["remove", branch], repo)?;
         } else {
             // Find the worktree path for the branch, then remove.

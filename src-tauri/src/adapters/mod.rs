@@ -7,7 +7,5 @@ pub mod tracker;
 pub mod vcs;
 pub mod worktree;
 
-pub use board::{Board, BoardCard, SwrmBoard, SwrmBoardAdapter};
-pub use tracker::{Issue, Tracker, TrackerKind};
-pub use vcs::{GitVcs, Vcs};
-pub use worktree::{WorktrunkTool, WorktreeTool};
+pub use board::{Board, SwrmBoard, SwrmBoardAdapter};
+pub use tracker::TrackerKind;

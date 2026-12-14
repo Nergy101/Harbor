@@ -1,4 +1,5 @@
 //! VCS adapter — wraps git operations behind a trait.
+#![allow(dead_code)]
 use anyhow::Result;
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};
@@ -33,5 +34,7 @@ impl Vcs for GitVcs {
 
 /// Default VCS root path resolution helper.
 pub fn default_root_for(path: &Path) -> PathBuf {
-    path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| path.to_path_buf())
+    path.parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| path.to_path_buf())
 }
