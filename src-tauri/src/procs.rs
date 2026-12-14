@@ -1,0 +1,163 @@
+//! Process / PTY manager — spawn agent CLIs, stream transcripts, attach/kill.
+use anyhow::{Context, Result};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AgentSession {
+    pub id: u64,
+    pub cli: String,
+    pub cwd: String,
+    pub pid: Option<u32>,
+    pub started_at: i64,
+    pub status: SessionStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionStatus {
+    Running,
+    Exited,
+    Killed,
+}
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+pub struct Procs {
+    sessions: Mutex<HashMap<u64, SessionHandle>>,
+}
+
+struct SessionHandle {
+    cli: String,
+    cwd: String,
+    child: Box<dyn Child + Send>,
+    master: Box<dyn MasterPty + Send>,
+    status: SessionStatus,
+    started_at: i64,
+}
+
+impl Procs {
+    pub fn new() -> Self {
+        Procs {
+            sessions: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn list(&self) -> Vec<AgentSession> {
+        self.sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(id, h)| AgentSession {
+                id: *id,
+                cli: h.cli.clone(),
+                cwd: h.cwd.clone(),
+                pid: h.child.process_id(),
+                started_at: h.started_at,
+                status: h.status,
+            })
+            .collect()
+    }
+
+    pub fn spawn(&self, app: AppHandle, cli: &str, cwd: &str, args: &[String]) -> Result<u64> {
+        let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+        let mut cmd = CommandBuilder::new(cli);
+        cmd.args(args);
+        cmd.cwd(cwd);
+        // GUI-launched apps don't inherit a usable TERM; xterm needs this.
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+
+        let pair = portable_pty::native_pty_system()
+            .openpty(PtySize {
+                rows: 40,
+                cols: 120,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .context("openpty")?;
+        let child = pair.slave.spawn_command(cmd).context("spawn agent")?;
+        let master = pair.master;
+
+        let started_at = chrono::Utc::now().timestamp();
+
+        // Stream output → Tauri event `session://output/<id>`
+        {
+            let mut reader = master
+                .try_clone_reader()
+                .context("clone pty reader")?;
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                            let _ = app.emit(&format!("session://output/{id}"), text);
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let _ = app.emit(&format!("session://exit/{id}"), ());
+            });
+        }
+
+        let handle = SessionHandle {
+            cli: cli.to_string(),
+            cwd: cwd.to_string(),
+            child,
+            master,
+            status: SessionStatus::Running,
+            started_at,
+        };
+        self.sessions.lock().unwrap().insert(id, handle);
+        Ok(id)
+    }
+
+    pub fn write(&self, id: u64, data: &str) -> Result<()> {
+        let sessions = self.sessions.lock().unwrap();
+        if let Some(h) = sessions.get(&id) {
+            let mut writer = h.master.take_writer().context("no writer")?;
+            writer.write_all(data.as_bytes())?;
+            writer.flush()?;
+        }
+        Ok(())
+    }
+
+    pub fn resize(&self, id: u64, rows: u16, cols: u16) -> Result<()> {
+        let sessions = self.sessions.lock().unwrap();
+        if let Some(h) = sessions.get(&id) {
+            h.master.resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })?;
+        }
+        Ok(())
+    }
+
+    pub fn kill(&self, id: u64) -> Result<()> {
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(mut h) = sessions.remove(&id) {
+            let _ = h.child.kill();
+            // status is dropped with the handle; frontend is notified via exit event
+        }
+        Ok(())
+    }
+}
+
+impl Default for Procs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Shared handle stored in Tauri managed state.
+pub type SharedProcs = Arc<Procs>;

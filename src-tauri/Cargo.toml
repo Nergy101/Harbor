@@ -1,0 +1,32 @@
+[package]
+name = "harbor"
+version = "0.1.0"
+description = "Harbor — local-first desktop app unifying your coding swarm"
+edition = "2021"
+
+[lib]
+name = "harbor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+notify = "6"
+toml = "0.8"
+dirs = "5"
+keyring = "2"
+reqwest = { version = "0.12", features = ["json"] }
+anyhow = "1"
+thiserror = "1"
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1"
+portable-pty = "0.8"
+async-trait = "0.1"

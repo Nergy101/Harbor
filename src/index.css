@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-bg text-text font-ui;
+  }
+}
+
+@layer components {
+  .card {
+    @apply border border-border bg-panel rounded-[10px];
+  }
+  .btn-primary {
+    @apply bg-accent-soft text-accent border border-transparent rounded-sm px-3 py-1.5 text-[12px] font-medium hover:border-accent/40 transition-colors;
+  }
+  .btn-ghost {
+    @apply border border-border text-muted rounded-sm px-3 py-1.5 text-[12px] hover:text-text hover:border-border-strong transition-colors;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 border border-border bg-panel text-muted rounded-full px-2.5 py-1 text-[11px];
+  }
+  .chip-accent {
+    @apply text-accent border-accent/40 bg-accent-soft;
+  }
+}

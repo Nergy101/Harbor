@@ -1,0 +1,349 @@
+//! Home — bento overview (default mode).
+//! Sections: Bookmarked → Folders (per-root tracker/agent config) → Agents → Board → Stats.
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, FolderGit2, Folder, GitBranch, Star, Zap, Settings2 } from "lucide-react";
+import { api, type ProjectInfo, type RootConfig } from "@/lib/tauri";
+import { useHarbor } from "@/store";
+import { BentoCard } from "@/shell/BentoCard";
+import { AddRootButton } from "@/shell/AddRootButton";
+
+const TRACKERS = ["linear", "azure-devops", "github"];
+const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
+
+const selectCls =
+  "bg-panel2 border border-border rounded-sm text-[10.5px] text-muted px-1.5 py-0.5 hover:border-border-strong outline-none";
+
+function ProjectRow({
+  p,
+  bookmarked,
+  onToggleBookmark,
+  onOpen,
+}: {
+  p: ProjectInfo;
+  bookmarked: boolean;
+  onToggleBookmark: () => void;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-1.5 group min-w-0">
+      <button
+        className="p-0.5 rounded-sm text-faint hover:text-warn transition-colors shrink-0"
+        title={bookmarked ? "Remove bookmark" : "Bookmark project"}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleBookmark();
+        }}
+      >
+        <Star size={11} className={bookmarked ? "fill-warn text-warn" : ""} />
+      </button>
+      <button
+        className="flex items-center gap-1.5 flex-1 min-w-0 text-left px-1.5 py-1 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+        onClick={onOpen}
+      >
+        <FolderGit2 size={12} className="text-faint shrink-0" />
+        <span className="text-[12px] text-text2 truncate">{p.name}</span>
+        {p.dirty && <span className="w-1.5 h-1.5 rounded-full bg-warn shrink-0" />}
+        <span className="mono text-[10px] text-faint truncate flex items-center gap-1 ml-auto">
+          <GitBranch size={10} />
+          {p.branch ?? "—"}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+export function Home() {
+  const { setProjects, selectProject, bookmarks, setBookmarks } = useHarbor();
+  const qc = useQueryClient();
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const [expandedList, setExpandedList] = useState<Record<string, boolean>>({});
+
+  const { data: scan } = useQuery({
+    queryKey: ["scan"],
+    queryFn: api.scanProjects,
+    refetchInterval: 8000,
+  });
+  const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
+  const { data: sessions } = useQuery({
+    queryKey: ["sessions"],
+    queryFn: api.listSessions,
+    refetchInterval: 3000,
+  });
+  const { data: boards } = useQuery({
+    queryKey: ["boards"],
+    queryFn: api.listBoards,
+    refetchInterval: 5000,
+  });
+  const { data: savedBookmarks } = useQuery({
+    queryKey: ["bookmarks"],
+    queryFn: api.getBookmarks,
+  });
+
+  // Hydrate bookmarks from the backend once.
+  useEffect(() => {
+    if (savedBookmarks) setBookmarks(savedBookmarks);
+  }, [savedBookmarks, setBookmarks]);
+
+  const projects: ProjectInfo[] = scan?.projects ?? [];
+  // Render-phase store writes thrash React; sync in an effect instead.
+  useEffect(() => {
+    if (scan) setProjects(projects);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scan]);
+
+  const persistBookmarks = (next: string[]) => {
+    setBookmarks(next);
+    api.setBookmarks(next).catch(() => {});
+    qc.setQueryData(["bookmarks"], next);
+  };
+  const onToggleBookmark = (path: string) => {
+    const cur = bookmarks;
+    const next = cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path];
+    persistBookmarks(next);
+  };
+
+  const bookmarked = bookmarks
+    .map((path) => projects.find((p) => p.path === path))
+    .filter((p): p is ProjectInfo => !!p);
+
+  // Group projects by absolute root path, then match each root to its config key.
+  const byRoot = new Map<string, ProjectInfo[]>();
+  for (const p of projects) {
+    const list = byRoot.get(p.root) ?? [];
+    list.push(p);
+    byRoot.set(p.root, list);
+  }
+  const rootKeys = Object.keys(cfg?.roots ?? {});
+  // Display order: config order, then any roots found on disk but not configured.
+  const rootEntries: { key: string; abs: string; config: RootConfig | null; projects: ProjectInfo[] }[] = [];
+  const seenRoots = new Set<string>();
+  for (const key of rootKeys) {
+    const suffix = key.replace(/^~\//, "");
+    const match = [...byRoot.keys()].find((abs) => abs.endsWith(suffix));
+    if (match) seenRoots.add(match);
+    rootEntries.push({
+      key,
+      abs: match ?? key,
+      config: cfg!.roots[key],
+      projects: match ? byRoot.get(match)! : [],
+    });
+  }
+  for (const abs of byRoot.keys()) {
+    if (!seenRoots.has(abs)) {
+      rootEntries.push({ key: abs, abs, config: null, projects: byRoot.get(abs)! });
+    }
+  }
+
+  const updateRoot = async (key: string, tracker: string | null, agent: string | null) => {
+    await api.setRoot(key, tracker, agent);
+    await api.rescan().catch(() => {});
+    qc.invalidateQueries({ queryKey: ["config"] });
+    qc.invalidateQueries({ queryKey: ["configText"] });
+    qc.invalidateQueries({ queryKey: ["scan"] });
+  };
+
+  return (
+    <div className="h-full overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full max-w-[1600px] mx-auto">
+        {/* Bookmarked projects */}
+        <BentoCard
+          title="Bookmarked"
+          className="md:col-span-2 min-w-0"
+          action={
+            <span className="text-[10.5px] text-dim">
+              {bookmarked.length} of {projects.length} projects
+            </span>
+          }
+        >
+          {bookmarked.length === 0 ? (
+            <p className="text-dim text-[12px] py-1">
+              Star a project in Folders to pin it here for quick access.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-1.5">
+              {bookmarked.map((p) => (
+                <ProjectRow
+                  key={p.path}
+                  p={p}
+                  bookmarked
+                  onToggleBookmark={() => onToggleBookmark(p.path)}
+                  onOpen={() => selectProject(p)}
+                />
+              ))}
+            </div>
+          )}
+        </BentoCard>
+
+        {/* Folders — roots with per-folder tracker/agent config */}
+        <BentoCard
+          title="Folders"
+          className="md:col-span-2 min-w-0"
+          action={<AddRootButton compact />}
+        >
+          {rootEntries.length === 0 ? (
+            <div className="py-2 flex flex-col items-start gap-2">
+              <p className="text-dim text-[12px]">
+                No folders yet — add a directory that contains git projects.
+              </p>
+              <AddRootButton />
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {rootEntries.map(({ key, abs, config, projects: list }) => {
+                const open = expandedFolders[key] ?? true;
+                const showAll = expandedList[key] ?? false;
+                const shown = showAll ? list : list.slice(0, 8);
+                return (
+                  <li key={key} className="rounded-sm border border-border/70 bg-panel2/40">
+                    <div className="flex items-center gap-2 px-2 py-1.5 flex-wrap">
+                      <button
+                        className="flex items-center gap-1.5 text-left min-w-0"
+                        onClick={() =>
+                          setExpandedFolders((e) => ({ ...e, [key]: !(e[key] ?? true) }))
+                        }
+                      >
+                        <ChevronRight
+                          size={12}
+                          className={`text-faint transition-transform ${open ? "rotate-90" : ""}`}
+                        />
+                        <Folder size={12} className="text-accent shrink-0" />
+                        <span className="mono text-[12px] text-text2 truncate">{key}</span>
+                        <span className="text-faint text-[10.5px]">
+                          {list.length} {list.length === 1 ? "project" : "projects"}
+                        </span>
+                      </button>
+                      <span className="ml-auto flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] uppercase tracking-wide text-faint hidden min-[700px]:inline">
+                          tracker
+                        </span>
+                        <select
+                          className={selectCls}
+                          value={config?.tracker ?? ""}
+                          title="Tracker for tickets in this folder"
+                          onChange={(e) =>
+                            updateRoot(key, e.target.value || null, config?.agent ?? null)
+                          }
+                        >
+                          <option value="">no tracker</option>
+                          {TRACKERS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-[10px] uppercase tracking-wide text-faint hidden min-[700px]:inline">
+                          agent
+                        </span>
+                        <select
+                          className={selectCls}
+                          value={config?.agent ?? ""}
+                          title="Planning agent for this folder"
+                          onChange={(e) =>
+                            updateRoot(key, config?.tracker ?? null, e.target.value || null)
+                          }
+                        >
+                          <option value="">no agent</option>
+                          {AGENTS.map((a) => (
+                            <option key={a} value={a}>
+                              {a}
+                            </option>
+                          ))}
+                        </select>
+                      </span>
+                    </div>
+                    {open && (
+                      <div className="px-2 pb-2 pt-0.5">
+                        {list.length === 0 ? (
+                          <p className="text-dim text-[11px] px-1">No git projects in this folder.</p>
+                        ) : (
+                          <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-2 gap-y-0.5">
+                            {shown.map((p) => (
+                              <ProjectRow
+                                key={p.path}
+                                p={p}
+                                bookmarked={bookmarks.includes(p.path)}
+                                onToggleBookmark={() => onToggleBookmark(p.path)}
+                                onOpen={() => selectProject(p)}
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {list.length > 8 && (
+                          <button
+                            className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
+                            onClick={() =>
+                              setExpandedList((e) => ({ ...e, [key]: !showAll }))
+                            }
+                          >
+                            <Settings2 size={11} />
+                            {showAll ? "Show fewer" : `Show all ${list.length}`}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="text-[10.5px] text-dim mt-2">
+            Per-folder tracker + planning agent — also editable in Settings (⌘,). Changes apply
+            immediately.
+          </p>
+        </BentoCard>
+
+        <BentoCard title="Agents">
+          {(sessions ?? []).length === 0 ? (
+            <p className="text-dim text-[12px]">No running agents.</p>
+          ) : (
+            <ul className="space-y-1">
+              {(sessions ?? []).map((s) => (
+                <li key={s.id} className="flex items-center gap-2 text-[12px] text-muted">
+                  <span className={`w-1.5 h-1.5 rounded-full ${s.status === "running" ? "bg-ok" : "bg-dim"}`} />
+                  <span className="mono text-[11px]">{s.cli}</span>
+                  <span className="text-faint truncate">{s.cwd}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </BentoCard>
+
+        <BentoCard title="Board mini">
+          {(boards ?? []).length === 0 ? (
+            <p className="text-dim text-[12px]">No swrm boards registered.</p>
+          ) : (
+            <ul className="space-y-1">
+              {(boards ?? []).slice(0, 5).map((b) => (
+                <li key={b.path} className="flex items-center gap-2 text-[12px] text-muted">
+                  <Zap size={11} className="text-accent" />
+                  <span className="truncate">{b.name}</span>
+                  <span className="text-faint ml-auto">{b.cards.length} cards</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </BentoCard>
+
+        <BentoCard title="Stats" className="md:col-span-2">
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12px]">
+            <div>
+              <div className="mono text-lg text-text">{projects.length}</div>
+              <div className="text-faint text-[10.5px] uppercase">projects</div>
+            </div>
+            <div>
+              <div className="mono text-lg text-text">{(sessions ?? []).length}</div>
+              <div className="text-faint text-[10.5px] uppercase">agents</div>
+            </div>
+            <div>
+              <div className="mono text-lg text-text">
+                {(boards ?? []).reduce((a, b) => a + b.cards.length, 0)}
+              </div>
+              <div className="text-faint text-[10.5px] uppercase">cards</div>
+            </div>
+          </div>
+        </BentoCard>
+      </div>
+    </div>
+  );
+}

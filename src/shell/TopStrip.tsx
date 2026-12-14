@@ -1,0 +1,74 @@
+//! Top strip + swarm strip — always visible, 36–40px.
+import { Anchor, Command, Settings } from "lucide-react";
+import { useHarbor } from "@/store";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/tauri";
+
+export function TopStrip() {
+  const { setMode, mode, setPaletteOpen, setSettingsOpen } = useHarbor();
+  const { data: sessions } = useQuery({
+    queryKey: ["sessions"],
+    queryFn: api.listSessions,
+    refetchInterval: 3000,
+  });
+  const { data: boards } = useQuery({
+    queryKey: ["boards"],
+    queryFn: api.listBoards,
+    refetchInterval: 5000,
+  });
+
+  const running = (sessions ?? []).filter((s) => s.status === "running").length;
+  const blocked = (boards ?? []).reduce(
+    (acc, b) => acc + b.cards.filter((c) => c.column === "blocked").length,
+    0,
+  );
+
+  return (
+    <div className="h-10 flex items-center gap-2 px-3 border-b border-border bg-bg/95 backdrop-blur sticky top-0 z-20 min-w-0 overflow-hidden">
+      <button
+        className="flex items-center gap-2 font-bold text-[13px] text-text hover:text-accent transition-colors shrink-0"
+        onClick={() => setMode("home")}
+        title="Harbor — Home (Esc)"
+      >
+        <Anchor size={18} className="text-accent" strokeWidth={2.2} />
+        Harbor
+      </button>
+
+      <button
+        className="ml-2 flex items-center gap-2 border border-border bg-panel rounded-sm px-2.5 py-1 text-[11px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
+        onClick={() => setPaletteOpen(true)}
+      >
+        <Command size={12} />
+        <span>⌘K</span>
+        <span className="text-dim hidden min-[1150px]:inline">quick actions</span>
+      </button>
+
+      {/* Swarm strip */}
+      <div className="hidden min-[560px]:flex items-center gap-1.5 ml-3 min-w-0 overflow-hidden">
+        <span className="chip">
+          <span className="w-1.5 h-1.5 rounded-full bg-ok inline-block" />
+          {running} agents
+        </span>
+        {blocked > 0 && (
+          <span className="chip">
+            <span className="w-1.5 h-1.5 rounded-full bg-warn inline-block" />
+            {blocked} blocked
+          </span>
+        )}
+      </div>
+
+      <div className="ml-auto flex items-center gap-1">
+        <span className="text-[11px] text-dim mr-1 hidden min-[480px]:inline">
+          {mode === "home" ? "Home" : "Focus"}
+        </span>
+        <button
+          className="p-1.5 rounded-sm text-faint hover:text-text hover:bg-panel transition-colors"
+          onClick={() => setSettingsOpen(true)}
+          title="Settings (⌘,)"
+        >
+          <Settings size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}

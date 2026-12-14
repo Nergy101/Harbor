@@ -1,0 +1,87 @@
+/* Graphite — locked visual language (dark-only). Paste-ready tokens. */
+:root {
+  /* surfaces */
+  --bg: #09090b;
+  --panel: #18181b;
+  --panel2: #1f1f23;
+  --border: #27272a;
+  --border-strong: #3f3f46;
+  /* text */
+  --text: #f4f4f5;
+  --text2: #e4e4e7;
+  --muted: #a1a1aa;
+  --faint: #71717a;
+  --dim: #52525b;
+  /* accent + semantics */
+  --accent: #22d3ee;
+  --accent-soft: rgba(34, 211, 238, 0.12);
+  --accent-strong: #06b6d4;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+  /* shape & type */
+  --radius: 10px;
+  --radius-sm: 6px;
+  --font-ui: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --shadow-overlay: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  background: var(--bg);
+}
+
+#root {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  width: 100vw;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+body {
+  color: var(--text);
+  font: 14px/1.6 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Scrollbars — Graphite */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 5px;
+  border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--dim);
+}
+
+/* Mode transition <150ms */
+.mode-switch {
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.mode-switch.entering {
+  opacity: 0;
+  transform: translateY(4px);
+}

@@ -1,0 +1,249 @@
+//! Plan tab — start planning work on the selected project.
+//! Two ways in:
+//!  1. Ticket number (Azure DevOps / Linear / GitHub) → creates/reuses a
+//!     worktree + gathers context, then optionally starts the planning agent.
+//!  2. Free-text prompt → spawns the root's configured agent CLI in planning
+//!     mode and opens the Transcript.
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Sparkles, Ticket, Play, Loader2, GitBranch } from "lucide-react";
+import { api, type BeginWorkResult } from "@/lib/tauri";
+import { useHarbor } from "@/store";
+
+type Mode = "ticket" | "prompt";
+
+export function Plan() {
+  const { selectedProject, setFocusTab, planSession, setPlanSession } = useHarbor();
+  const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
+  const [mode, setMode] = useState<Mode>("ticket");
+  const [ticket, setTicket] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ticketResult, setTicketResult] = useState<BeginWorkResult | null>(null);
+
+  // Reset state when switching projects.
+  useEffect(() => {
+    setTicket("");
+    setPrompt("");
+    setError(null);
+    setTicketResult(null);
+  }, [selectedProject?.path]);
+
+  if (!selectedProject) {
+    return (
+      <div className="text-muted">
+        <p className="mb-2">
+          Select a project to start planning. Press <span className="mono text-accent">⌘K</span> to
+          jump to one.
+        </p>
+      </div>
+    );
+  }
+
+  // `selectedProject.root` is the absolute path (e.g. /Users/chris/repos);
+  // config keys are `~/repos` — match on the key's path suffix.
+  const rootEntry = Object.entries(cfg?.roots ?? {}).find(([k]) =>
+    selectedProject.root.endsWith(k.replace(/^~\//, "")),
+  );
+
+  const agent = rootEntry?.[1].agent ?? "claude";
+  const tracker = rootEntry?.[1].tracker ?? null;
+  const rootLabel = rootEntry?.[0] ?? "—";
+
+  const startPlanning = async (text: string, ticketNumber?: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.planWork(selectedProject.path, text, ticketNumber);
+      setPlanSession({
+        sessionId: res.session_id,
+        agent: res.agent,
+        cwd: res.cwd,
+        prompt: res.prompt,
+        title: ticketNumber ? `${ticketNumber} — ${text.slice(0, 60)}` : text.slice(0, 80),
+        startedAt: Date.now(),
+      });
+      setFocusTab("transcript");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onTicketSubmit = async () => {
+    const number = ticket.trim();
+    if (!number) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.beginWorkPlan(selectedProject.path, number);
+      setTicketResult(res);
+      // Gather done — now hand the ticket context to the planning agent.
+      const contextText = res.ticket_title
+        ? `Work on ticket ${number}: ${res.ticket_title}. Plan the implementation.`
+        : `Work on ticket ${number}. Plan the implementation.`;
+      await startPlanning(contextText, number);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onPromptSubmit = async () => {
+    const text = prompt.trim();
+    if (!text) return;
+    await startPlanning(text);
+  };
+
+  return (
+    <div className="max-w-[820px] space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        <span className="text-faint uppercase tracking-[0.07em] text-[10px] font-semibold">
+          Plan • {selectedProject.name}
+        </span>
+        <span className="chip">
+          <GitBranch size={11} className="text-accent" />
+          {rootLabel}
+        </span>
+        <span className="chip">
+          agent <span className="mono text-text2">{agent}</span>
+        </span>
+        <span className="chip">
+          tracker <span className="mono text-text2">{tracker ?? "none"}</span>
+        </span>
+        <span className="text-dim">
+          change these per folder in Home → Folders
+        </span>
+      </div>
+
+      {/* Mode switch */}
+      <div className="inline-flex border border-border rounded-sm overflow-hidden">
+        <button
+          className={`px-3 py-1.5 text-[12px] transition-colors ${
+            mode === "ticket" ? "bg-accent-soft text-accent" : "text-muted hover:text-text"
+          }`}
+          onClick={() => setMode("ticket")}
+        >
+          <Ticket size={12} className="inline mr-1.5 -mt-0.5" />
+          Ticket number
+        </button>
+        <button
+          className={`px-3 py-1.5 text-[12px] transition-colors border-l border-border ${
+            mode === "prompt" ? "bg-accent-soft text-accent" : "text-muted hover:text-text"
+          }`}
+          onClick={() => setMode("prompt")}
+        >
+          <Sparkles size={12} className="inline mr-1.5 -mt-0.5" />
+          Free prompt
+        </button>
+      </div>
+
+      {mode === "ticket" ? (
+        <div className="card p-3.5 space-y-2.5">
+          <label className="block text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
+            Ticket number ({tracker ?? "no tracker configured"})
+          </label>
+          <div className="flex gap-2">
+            <input
+              autoFocus
+              value={ticket}
+              onChange={(e) => {
+                setTicket(e.target.value);
+                setError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !busy) onTicketSubmit();
+              }}
+              placeholder={tracker === "azure-devops" ? "162352" : "NER-123 or 162352"}
+              className="flex-1 bg-[#050507] border border-border rounded-sm px-2.5 py-1.5 mono text-[12.5px] text-text outline-none focus:border-accent/50"
+            />
+            <button
+              className="btn-primary inline-flex items-center gap-1.5 disabled:opacity-50"
+              disabled={busy || !ticket.trim()}
+              onClick={onTicketSubmit}
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
+              Begin work
+            </button>
+          </div>
+          <p className="text-[10.5px] text-dim">
+            Creates/reuses a branch + worktree for the ticket, gathers repo context, then starts a
+            planning session with <span className="mono">{agent}</span>.
+          </p>
+          {ticketResult && (
+            <div className="mt-2 border-t border-border pt-2.5 text-[11px] space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-faint">branch</span>
+                <span className="mono text-accent">{ticketResult.branch}</span>
+                {ticketResult.reused && <span className="chip !py-0">reused</span>}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-faint">worktree</span>
+                <span className="mono text-muted truncate">{ticketResult.worktree_path}</span>
+              </div>
+              {ticketResult.ticket_title && (
+                <div className="flex items-start gap-2">
+                  <span className="text-faint shrink-0">ticket</span>
+                  <span className="text-text2">{ticketResult.ticket_title}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="card p-3.5 space-y-2.5">
+          <label className="block text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
+            What do you want to plan?
+          </label>
+          <textarea
+            autoFocus
+            value={prompt}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              setError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !busy) onPromptSubmit();
+            }}
+            rows={5}
+            placeholder="e.g. Add a dark-mode toggle to the settings page and persist the choice…"
+            className="w-full bg-[#050507] border border-border rounded-sm px-2.5 py-2 text-[12.5px] text-text outline-none focus:border-accent/50 resize-y leading-relaxed"
+          />
+          <div className="flex items-center justify-between">
+            <p className="text-[10.5px] text-dim">
+              Starts <span className="mono">{agent}</span> in planning mode (read-only suggestions,
+              no edits). <span className="mono">⌘↵</span> to send.
+            </p>
+            <button
+              className="btn-primary inline-flex items-center gap-1.5 disabled:opacity-50"
+              disabled={busy || !prompt.trim()}
+              onClick={onPromptSubmit}
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
+              Start planning
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && <div className="text-danger text-[11.5px]">{error}</div>}
+
+      {planSession && planSession.cwd === selectedProject.path && (
+        <div className="card p-3 text-[11.5px] text-muted flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-ok" />
+          Planning session running with <span className="mono text-text2">{planSession.agent}</span>
+          <button
+            className="ml-auto btn-ghost !py-1 !px-2.5"
+            onClick={() => setFocusTab("transcript")}
+          >
+            Open transcript
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

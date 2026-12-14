@@ -1,0 +1,186 @@
+//! Settings — manage workspace roots via GUI + raw ~/.harbor/config.toml editor.
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { open } from "@tauri-apps/plugin-dialog";
+import { FolderPlus, X } from "lucide-react";
+import { api } from "@/lib/tauri";
+import { useHarbor } from "@/store";
+
+const TRACKERS = ["linear", "azure-devops", "github"];
+const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
+
+export function Settings() {
+  const { settingsOpen, setSettingsOpen } = useHarbor();
+  const qc = useQueryClient();
+  const { data: text } = useQuery({
+    queryKey: ["configText"],
+    queryFn: api.getConfigText,
+    enabled: settingsOpen,
+  });
+  const { data: cfg } = useQuery({
+    queryKey: ["config"],
+    queryFn: api.getConfig,
+    enabled: settingsOpen,
+  });
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (text !== undefined) setDraft(text);
+  }, [text]);
+
+  if (!settingsOpen) return null;
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["configText"] });
+    qc.invalidateQueries({ queryKey: ["config"] });
+    qc.invalidateQueries({ queryKey: ["scan"] });
+  };
+
+  const roots = Object.entries(cfg?.roots ?? {});
+
+  const pickDir = async () => {
+    try {
+      const picked = await open({ directory: true, multiple: false, title: "Add workspace root" });
+      if (typeof picked === "string" && picked.length > 0) {
+        await api.setRoot(picked, null, null);
+        await api.rescan().catch(() => {});
+        refresh();
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const selectCls =
+    "bg-panel2 border border-border rounded-sm text-[11px] text-muted px-1.5 py-1 hover:border-border-strong outline-none";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+      onClick={() => setSettingsOpen(false)}
+    >
+      <div
+        className="w-[640px] max-w-full max-h-[92vh] flex flex-col bg-panel border border-border-strong rounded-[10px] shadow-overlay"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
+          <div>
+            <div className="text-[13px] font-semibold text-text">Settings</div>
+            <div className="mono text-[10.5px] text-dim">~/.harbor/config.toml</div>
+          </div>
+          <button className="btn-ghost" onClick={() => setSettingsOpen(false)}>
+            Close
+          </button>
+        </div>
+
+        {/* Roots — GUI */}
+        <div className="px-4 py-3 border-b border-border shrink-0">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
+              Workspace roots
+            </div>
+            <button className="btn-primary flex items-center gap-1.5" onClick={pickDir}>
+              <FolderPlus size={12} /> Add directory…
+            </button>
+          </div>
+          {roots.length === 0 && (
+            <p className="text-[12px] text-dim">
+              No roots yet — add a directory that contains git projects.
+            </p>
+          )}
+          <ul className="space-y-1.5">
+            {roots.map(([path, r]) => (
+              <li key={path} className="flex items-center gap-2 flex-wrap">
+                <span className="mono text-[11px] text-text2 truncate flex-1 min-w-[120px]" title={path}>
+                  {path}
+                </span>
+                <select
+                  className={selectCls}
+                  value={r.tracker ?? ""}
+                  title="Tracker for tickets in this root"
+                  onChange={async (e) => {
+                    await api.setRoot(path, e.target.value || null, r.agent);
+                    refresh();
+                  }}
+                >
+                  <option value="">no tracker</option>
+                  {TRACKERS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className={selectCls}
+                  value={r.agent ?? ""}
+                  title="Planning agent for this root"
+                  onChange={async (e) => {
+                    await api.setRoot(path, r.tracker, e.target.value || null);
+                    refresh();
+                  }}
+                >
+                  <option value="">no agent</option>
+                  {AGENTS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="text-faint hover:text-danger p-1 shrink-0"
+                  title="Remove root"
+                  onClick={async () => {
+                    await api.removeRoot(path);
+                    await api.rescan().catch(() => {});
+                    refresh();
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[10.5px] text-dim mt-2">
+            Each root is scanned for git projects — any child folder with a <span className="mono">.git</span> appears in Harbor.
+          </p>
+        </div>
+
+        {/* Raw config editor (advanced) */}
+        <div className="flex-1 min-h-0 border-b border-border">
+          <textarea
+            value={draft}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setSaved(false);
+              setError(null);
+            }}
+            spellCheck={false}
+            className="w-full h-full min-h-[140px] bg-[#050507] p-4 font-mono text-[12px] leading-relaxed text-text2 outline-none resize-none"
+          />
+        </div>
+        <div className="flex items-center gap-2 px-4 py-3 shrink-0">
+          <button
+            className="btn-primary"
+            onClick={async () => {
+              try {
+                await api.saveConfigText(draft);
+                setSaved(true);
+                setError(null);
+                await api.rescan().catch(() => {});
+                refresh();
+              } catch (e) {
+                setError(String(e));
+              }
+            }}
+          >
+            Save raw config
+          </button>
+          {saved && <span className="text-ok text-[11px]">Saved.</span>}
+          {error && <span className="text-danger text-[11px]">{error}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
