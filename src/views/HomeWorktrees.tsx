@@ -16,7 +16,9 @@ const AGE_FILTERS: Record<AgeFilter, { label: string; secs: number }> = {
 };
 
 const btn =
-  "inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-50";
+  "inline-flex items-center gap-1 px-2 h-7 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-50";
+/** Icon-only button: same height as `btn` (h-7), square. */
+const iconBtn = `${btn} w-7 justify-center px-0`;
 
 export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
   const { selectProject, selectRoot, setFocusTab, setFocusSessionId, setMode, pushToast } = useHarbor();
@@ -188,7 +190,7 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
                         <TerminalSquare size={12} /> Shell
                       </button>
                       <button
-                        className={btn}
+                        className={iconBtn}
                         title="Show in project (Diff)"
                         onClick={() => {
                           const owner = projects.find((p) => p.path === w.project);

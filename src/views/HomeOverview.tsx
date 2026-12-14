@@ -84,7 +84,9 @@ function StackDonut({ slices, total }: { slices: StackSlice[]; total: number }) 
 }
 
 const btn =
-  "inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-50";
+  "inline-flex items-center gap-1 px-2 h-7 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-50";
+/** Icon-only button: same height as `btn` (h-7), square. */
+const iconBtn = `${btn} w-7 justify-center px-0`;
 
 export function HomeOverview({
   projects,
@@ -416,7 +418,7 @@ export function HomeOverview({
                             {agentBusy === `${p.path}:ask` ? "Starting…" : "Ask agent"}
                           </button>
                           <button
-                            className={btn}
+                            className={iconBtn}
                             title={`Open a shell in ${p.name}`}
                             onClick={() => openSession(p.path)}
                           >
@@ -479,7 +481,7 @@ export function HomeOverview({
                     )}
                     {h.cli.includes("claude") ? (
                       <button
-                        className={`${btn} w-[26px] justify-center`}
+                        className={iconBtn}
                         title="Fork: claude --continue --fork-session"
                         onClick={() => resume(h.cli, h.cwd, true)}
                       >
