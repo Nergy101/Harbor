@@ -4,6 +4,12 @@ All notable changes to Harbor are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); Harbor
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-14
+
+### Changed
+
+- Changelog-driven releases: CHANGELOG.md (backfilled for 0.1.1–0.1.3, generated on every bump by scripts/changelog.mjs from commits since the previous release tag); release workflow uses the CHANGELOG section as the GitHub Release body + CHANGELOG/compare links; make changelog previews the next entry; README docs
+
 ## [0.1.3] - 2026-12-14
 
 ### Added
