@@ -5,7 +5,7 @@ import type { AgentSession, HarborConfig, RootConfig } from "@/lib/tauri";
 
 /** AI agent CLIs — sessions running one of these count as "agents";
  * everything else (zsh, bash, …) is a plain terminal session. */
-export const AGENT_CLIS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes"] as const;
+export const AGENT_CLIS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes", "copilot"] as const;
 
 /** Is this session running an AI agent CLI (as opposed to a plain shell)? */
 export function isAgentCli(cli: string | null | undefined): boolean {
