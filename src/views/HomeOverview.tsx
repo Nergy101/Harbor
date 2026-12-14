@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Sparkles,
   Split,
+  Trash2,
   TerminalSquare,
 } from "lucide-react";
 import { api, type ProjectInfo } from "@/lib/tauri";
@@ -474,7 +475,32 @@ export function HomeOverview({
       </BentoCard>
 
       {/* Recent activity — session history across projects */}
-      <BentoCard title="Recent activity" className="min-w-0" loading={histLoading}>
+      <BentoCard
+        title="Recent activity"
+        className="min-w-0"
+        loading={histLoading}
+        action={
+          history && history.length > 0 ? (
+            <button
+              className="inline-flex items-center gap-1 px-2 h-7 rounded-sm border border-border text-[12.5px] text-muted hover:text-danger hover:border-danger/40 transition-colors"
+              title="Clear the session history (Home → Recent activity)"
+              onClick={async () => {
+                try {
+                  await api.clearHistory();
+                  qc.setQueryData(["allHistory"], []);
+                  qc.invalidateQueries({ queryKey: ["allHistory"] });
+                  pushToast("Recent activity cleared", "ok");
+                } catch (e) {
+                  pushToast(`Could not clear history: ${String(e)}`, "error");
+                }
+              }}
+            >
+              <Trash2 size={12} />
+              Clear
+            </button>
+          ) : undefined
+        }
+      >
         {histLoading ? (
           <div className="flex items-center gap-2 py-1">
             <Spinner size={12} />

@@ -247,6 +247,7 @@ export const api = {
   sessionHistory: (cwd: string) => invoke<HistoryEntry[]>("session_history", { cwd }),
   allWorktrees: () => invoke<WorktreeOverview[]>("all_worktrees"),
   allHistory: () => invoke<HistoryEntry[]>("all_history"),
+  clearHistory: () => invoke<void>("clear_history"),
   listPresets: () => invoke<CommandPreset[]>("list_presets"),
   setPresets: (presets: CommandPreset[]) => invoke<void>("set_presets", { presets }),
   resumeSession: (cli: string, cwd: string, fork: boolean) =>

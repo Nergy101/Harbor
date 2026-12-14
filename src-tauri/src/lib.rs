@@ -968,6 +968,15 @@ async fn all_history(state: State<'_, AppState>) -> Result<Vec<HistoryEntry>, St
     Ok(list)
 }
 
+/// Clear the session history (Home → Recent activity → Clear).
+#[tauri::command]
+async fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .set_kv("session_history", "[]")
+        .map_err(|e| e.to_string())
+}
+
 /// A user-pinned command for a project (Home → Quick actions).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CommandPreset {
@@ -1286,6 +1295,7 @@ pub fn run() {
             set_saved_sessions,
             all_worktrees,
             all_history,
+            clear_history,
             list_presets,
             set_presets,
         ])
