@@ -270,8 +270,10 @@ It is the single coherent "bump, tag, publish" command. In order, it:
    [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 Options: `--bump <patch|minor|major>`, `--dry-run`, `--no-push`, `--allow-branch`,
-`--allow-downgrade`, `--skip-checks`, `-h/--help`. Run it via `make release VERSION=x.y.z`,
-`make release-bump BUMP=minor` or `make release-dry VERSION=x.y.z`.
+`--allow-downgrade`, `--tag-current`, `--skip-checks`, `-h/--help`. Run it via
+`make release VERSION=x.y.z`, `make release-bump BUMP=minor` or `make release-dry VERSION=x.y.z`.
+`--tag-current` tags the current commit as `v<version>` without a bump commit — used for the
+very first release (when the manifests already carry that version) or to re-tag.
 
 ### The release workflow — `.github/workflows/release.yml`
 
