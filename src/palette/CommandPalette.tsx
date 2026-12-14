@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHarbor } from "@/store";
 import { api, type AgentSession } from "@/lib/tauri";
 import { AgentLogo } from "@/shell/AgentLogo";
+import { agentForProject, agentForRoot, rootEntryForRoot } from "@/lib/agents";
 import {
   GitBranch,
   GitCompare,
@@ -32,6 +33,18 @@ interface Entry {
   onSelect: () => void | Promise<void>;
   disabled?: boolean;
   rank?: number;
+}
+
+/** A target a command acts on: a folder root or a project. */
+type PaletteTarget =
+  | { kind: "root"; path: string; name: string }
+  | { kind: "project"; path: string; name: string; root: string };
+
+/** A command that needs a target: selecting it opens the second-stage picker. */
+interface PendingAction {
+  title: string;
+  placeholder: string;
+  run: (t: PaletteTarget) => void | Promise<void>;
 }
 
 const GROUPS = [
@@ -82,10 +95,51 @@ export function CommandPalette() {
   const qc = useQueryClient();
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
+  // Second-stage picker: a command that needs a target (project or folder root)
+  // opens a nested palette-like list to choose that target.
+  const [pending, setPending] = useState<PendingAction | null>(null);
 
+  // On open: start fresh, or go straight to the picker if a preset was set
+  // (⌘T → new shell, ⌘Y → new agent). The preset is consumed (cleared), so we
+  // remember whether the palette was already open to avoid resetting `pending`
+  // on the re-render that clears it.
+  const palettePreset = useHarbor((s) => s.palettePreset);
+  const paletteWasOpen = useRef(false);
   useEffect(() => {
-    if (paletteOpen) setQuery("");
-  }, [paletteOpen]);
+    if (!paletteOpen) {
+      paletteWasOpen.current = false;
+      return;
+    }
+    const justOpened = !paletteWasOpen.current;
+    paletteWasOpen.current = true;
+    if (!justOpened && !palettePreset) return;
+    if (palettePreset) {
+      useHarbor.getState().setPalettePreset(null);
+      setQuery("");
+      pickerOpeningRef.current = true;
+      setPending(palettePreset === "new-shell" ? newShellAction : newAgentAction);
+    } else {
+      setQuery("");
+      setPending(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paletteOpen, palettePreset]);
+
+  // Esc closes the picker back to the main palette (or closes the palette).
+  useEffect(() => {
+    if (!paletteOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && pending) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPending(null);
+        setQuery("");
+      }
+    };
+    // Capture phase so the picker handles Esc before the palette close handler.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [paletteOpen, pending]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -119,43 +173,93 @@ export function CommandPalette() {
     enabled: paletteOpen,
     refetchInterval: paletteOpen ? 5000 : false,
   });
+  const { data: cfg } = useQuery({
+    queryKey: ["config"],
+    queryFn: api.getConfig,
+    enabled: paletteOpen,
+  });
 
   const q = query.trim();
 
-  // A selected root folder behaves like a pseudo project in the palette.
-  const rootAsProject = useMemo(() => {
-    if (!selectedRoot) return null;
-    const name = selectedRoot.split("/").pop() || selectedRoot;
-    const pseudo = {
-      path: selectedRoot,
-      name,
-      root: selectedRoot,
-      remote: null,
-      branch: null,
-      dirty: false,
-      ahead: 0,
-      behind: 0,
-      last_commit: null,
-      last_commit_ts: null,
-      stack: null,
-    } as (typeof projects)[number];
-    return pseudo;
-  }, [selectedRoot]);
+  /** Targets a command can act on: configured folder roots first, then projects. */
+  const targets = useMemo<PaletteTarget[]>(() => {
+    const roots: PaletteTarget[] = [];
+    const seen = new Set<string>();
+    for (const p of projects) {
+      if (!p.root || seen.has(p.root)) continue;
+      seen.add(p.root);
+      roots.push({
+        kind: "root",
+        path: p.root,
+        name: rootEntryForRoot(cfg, p.root)?.[0] ?? p.root.replace(/^\/Users\/[^/]+/, "~"),
+      });
+    }
+    if (selectedRoot && !seen.has(selectedRoot)) {
+      roots.push({
+        kind: "root",
+        path: selectedRoot,
+        name: rootEntryForRoot(cfg, selectedRoot)?.[0] ?? selectedRoot.replace(/^\/Users\/[^/]+/, "~"),
+      });
+    }
+    return [
+      ...roots,
+      ...projects.map((p) => ({ kind: "project" as const, path: p.path, name: p.name, root: p.root })),
+    ];
+  }, [projects, cfg, selectedRoot]);
 
-  // Spawning from the palette needs a project: prefer the selected project,
-  // else the best-matching project.
-  const targetProject = useMemo(() => {
-    if (selectedProject) return selectedProject;
-    if (rootAsProject) return rootAsProject;
-    const m = projects.find((p) => fuzzy(`${p.name} ${p.branch ?? ""} ${p.path}`, q));
-    return m ?? null;
-  }, [selectedProject, rootAsProject, projects, q]);
+  /** Select the picked target (project or folder root) and focus it. */
+  const selectTarget = (t: PaletteTarget) => {
+    if (t.kind === "root") selectRoot(t.path);
+    else {
+      const p = projects.find((x) => x.path === t.path);
+      if (p) selectProject(p);
+    }
+  };
 
-  const openProject = (p: (typeof projects)[number]) => selectProject(p);
+  const pickerOpeningRef = useRef(false);
+  const openPicker = (action: PendingAction) => {
+    pickerOpeningRef.current = true;
+    setQuery("");
+    setPending(action);
+  };
 
-  const goSessions = (fn: () => void) => {
-    setFocusTab("sessions");
-    fn();
+  // ⌘T / ⌘Y: the palette opens directly on the "New shell in…" / "New agent
+  // in…" target picker (folder root or project).
+  const newShellAction: PendingAction = {
+    title: "New shell in…",
+    placeholder: "Pick a folder or project for the new shell…",
+    run: async (t) => {
+      try {
+        const id = await api.spawnAgent("zsh", t.path, ["-l"]);
+        qc.invalidateQueries({ queryKey: ["sessions"] });
+        selectTarget(t);
+        setFocusSessionId(id);
+        setFocusTab("sessions");
+        setMode("focus");
+      } catch (e) {
+        pushToast(`Could not start shell: ${String(e)}`, "error");
+      }
+    },
+  };
+  const newAgentAction: PendingAction = {
+    title: "New agent in…",
+    placeholder: "Pick a folder or project for the new agent…",
+    run: async (t) => {
+      // Read fresh config at run time (the palette's config query may have
+      // resolved after this closure was created).
+      const fresh = (qc.getQueryData<typeof cfg>(["config"]) ?? cfg) as typeof cfg;
+      const agent = t.kind === "root" ? agentForRoot(fresh, t.path) : agentForProject(fresh, { root: t.root });
+      try {
+        const id = await api.spawnAgent(agent, t.path, []);
+        qc.invalidateQueries({ queryKey: ["sessions"] });
+        selectTarget(t);
+        setFocusSessionId(id);
+        setFocusTab("sessions");
+        setMode("focus");
+      } catch (e) {
+        pushToast(`Could not start ${agent}: ${String(e)}`, "error");
+      }
+    },
   };
 
   // ===== All entries =====
@@ -219,81 +323,47 @@ export function CommandPalette() {
       onSelect: () => setSettingsOpen(true),
     });
 
-    // Session actions (need a project)
-    if (targetProject) {
+    // Session actions — selecting one asks for the target (folder root or project).
+    out.push({
+      id: "act-new-shell",
+      group: "Sessions",
+      keywords: "new shell terminal zsh pick project folder",
+      rank: 1,
+      label: (
+        <>
+          <Plus size={13} className="text-accent" /> New shell in …{" "}
+          <kbd className="ml-auto mono text-[12px] text-dim">⌘T</kbd>
+        </>
+      ),
+      onSelect: () => openPicker(newShellAction),
+    });
+    out.push({
+      id: "act-new-agent",
+      group: "Sessions",
+      keywords: "new agent claude vibe codex gemini opencode hermes pick project folder",
+      rank: 2,
+      label: (
+        <>
+          <Play size={13} className="text-accent" /> New agent in …{" "}
+          <kbd className="ml-auto mono text-[12px] text-dim">⌘Y</kbd>
+        </>
+      ),
+      onSelect: () => openPicker(newAgentAction),
+    });
+    if (sessionActions.closeActive) {
       out.push({
-        id: "act-new-shell",
+        id: "act-close-session",
         group: "Sessions",
-        keywords: `new shell terminal zsh ${targetProject.name}`,
-        rank: 1,
+        keywords: "close active session kill stop terminal",
+        rank: 3,
         label: (
           <>
-            <Plus size={13} className="text-accent" /> New shell in {targetProject.name}{" "}
-            <kbd className="ml-auto mono text-[12px] text-dim">⌘T</kbd>
+            <Square size={13} className="text-danger" /> Close active session{" "}
+            <kbd className="ml-auto mono text-[12px] text-dim">⌘W</kbd>
           </>
         ),
-        onSelect: () => {
-          if (rootAsProject && !selectedProject) {
-            // Root selected: let Sessions handle it if mounted, else spawn in root.
-            if (sessionActions.newShell) {
-              goSessions(() => sessionActions.newShell!());
-            } else {
-              selectRoot(rootAsProject.path);
-              setFocusTab("sessions");
-              setTimeout(() => useHarbor.getState().sessionActions.newShell?.(), 250);
-            }
-          } else if (selectedProject && sessionActions.newShell) {
-            goSessions(() => sessionActions.newShell!());
-          } else {
-            selectProject(targetProject);
-            setFocusTab("sessions");
-            setTimeout(() => useHarbor.getState().sessionActions.newShell?.(), 250);
-          }
-        },
+        onSelect: () => sessionActions.closeActive?.(),
       });
-      out.push({
-        id: "act-new-agent",
-        group: "Sessions",
-        keywords: `new agent claude vibe ${targetProject.name}`,
-        rank: 2,
-        label: (
-          <>
-            <Play size={13} className="text-accent" /> New agent in {targetProject.name}
-          </>
-        ),
-        onSelect: async () => {
-          if (rootAsProject && !selectedProject) {
-            if (sessionActions.newAgent) {
-              goSessions(() => sessionActions.newAgent!());
-            } else {
-              selectRoot(rootAsProject.path);
-              setFocusTab("sessions");
-              setTimeout(() => useHarbor.getState().sessionActions.newAgent?.(), 250);
-            }
-          } else if (selectedProject && sessionActions.newAgent) {
-            goSessions(() => sessionActions.newAgent!());
-          } else {
-            selectProject(targetProject);
-            setFocusTab("sessions");
-            setTimeout(() => useHarbor.getState().sessionActions.newAgent?.(), 250);
-          }
-        },
-      });
-      if (sessionActions.closeActive) {
-        out.push({
-          id: "act-close-session",
-          group: "Sessions",
-          keywords: "close active session kill stop terminal",
-          rank: 3,
-          label: (
-            <>
-              <Square size={13} className="text-danger" /> Close active session{" "}
-              <kbd className="ml-auto mono text-[12px] text-dim">⌘W</kbd>
-            </>
-          ),
-          onSelect: () => sessionActions.closeActive?.(),
-        });
-      }
     }
 
     // Running sessions (jump into one, across projects)
@@ -393,83 +463,98 @@ export function CommandPalette() {
             <span className="mono text-[12.5px] text-dim ml-auto">{p.branch ?? ""}</span>
           </>
         ),
-        onSelect: () => openProject(p),
+        onSelect: () => selectProject(p),
       });
     }
 
-    // Project actions on the target project
-    if (targetProject) {
-      // Resume the last agent conversation in this project (claude/vibe -c).
-      for (const [cli, label] of [
-        ["claude", "Reopen last claude"],
-        ["vibe", "Reopen last vibe"],
-      ] as const) {
-        out.push({
-          id: `pa-reopen-${cli}`,
-          group: "Project actions",
-          keywords: `resume reopen continue history ${cli} ${targetProject.name}`,
-          rank: 5,
-          label: (
-            <>
-              <RotateCcw size={13} className="text-accent" /> {label} in {targetProject.name}
-            </>
-          ),
-          onSelect: async () => {
-            const id = await api.resumeSession(cli, targetProject.path, false);
-            if (rootAsProject && !selectedProject) {
-              if (selectedRoot !== rootAsProject.path) selectRoot(rootAsProject.path);
-            } else if (selectedProject?.path !== targetProject.path) {
-              selectProject(targetProject);
-            }
-            setFocusSessionId(id);
-            setFocusTab("sessions");
-            qc.invalidateQueries({ queryKey: ["sessions"] });
-          },
-        });
-      }
+    // Project actions — selecting one asks for the target (folder root or project).
+    for (const [cli, label] of [
+      ["claude", "Reopen last claude"],
+      ["vibe", "Reopen last vibe"],
+    ] as const) {
       out.push({
-        id: "pa-editor",
+        id: `pa-reopen-${cli}`,
         group: "Project actions",
-        keywords: `open editor vscode code ${targetProject.name}`,
-        rank: 1,
+        keywords: `resume reopen continue history ${cli} pick project folder`,
+        rank: 5,
         label: (
           <>
-            <Play size={13} className="text-accent" /> Open {targetProject.name} in Editor
+            <RotateCcw size={13} className="text-accent" /> {label} in …
           </>
         ),
         onSelect: () =>
-          api.openInEditor(targetProject.path).catch((e) => pushToast(`Editor: ${e}`, "error")),
-      });
-      out.push({
-        id: "pa-terminal-ext",
-        group: "Project actions",
-        keywords: `open terminal app external ${targetProject.name}`,
-        rank: 2,
-        label: (
-          <>
-            <Terminal size={13} className="text-accent" /> Open {targetProject.name} in Terminal.app
-          </>
-        ),
-        onSelect: () =>
-          api.openInTerminal(targetProject.path).catch((e) => pushToast(`Terminal: ${e}`, "error")),
-      });
-      out.push({
-        id: "pa-diff",
-        group: "Project actions",
-        keywords: `diff changes git status ${targetProject.name}`,
-        rank: 3,
-        label: (
-          <>
-            <GitCompare size={13} className="text-accent" /> Show changes (Diff) —{" "}
-            {targetProject.name}
-          </>
-        ),
-        onSelect: () => {
-          selectProject(targetProject);
-          setFocusTab("diff");
-        },
+          openPicker({
+            title: `${label} in…`,
+            placeholder: `Pick a folder or project to reopen ${cli} in…`,
+            run: async (t) => {
+              try {
+                const id = await api.resumeSession(cli, t.path, false);
+                qc.invalidateQueries({ queryKey: ["sessions"] });
+                selectTarget(t);
+                setFocusSessionId(id);
+                setFocusTab("sessions");
+                setMode("focus");
+              } catch (e) {
+                pushToast(`Could not reopen ${cli}: ${String(e)}`, "error");
+              }
+            },
+          }),
       });
     }
+    out.push({
+      id: "pa-editor",
+      group: "Project actions",
+      keywords: "open editor vscode code pick project folder",
+      rank: 1,
+      label: (
+        <>
+          <Play size={13} className="text-accent" /> Open … in Editor
+        </>
+      ),
+      onSelect: () =>
+        openPicker({
+          title: "Open in Editor…",
+          placeholder: "Pick a folder or project to open in Editor…",
+          run: (t) => api.openInEditor(t.path).catch((e) => pushToast(`Editor: ${e}`, "error")),
+        }),
+    });
+    out.push({
+      id: "pa-terminal-ext",
+      group: "Project actions",
+      keywords: "open terminal app external finder pick project folder",
+      rank: 2,
+      label: (
+        <>
+          <Terminal size={13} className="text-accent" /> Open … in Terminal.app
+        </>
+      ),
+      onSelect: () =>
+        openPicker({
+          title: "Open in Terminal.app…",
+          placeholder: "Pick a folder or project to open in Terminal.app…",
+          run: (t) => api.openInTerminal(t.path).catch((e) => pushToast(`Terminal: ${e}`, "error")),
+        }),
+    });
+    out.push({
+      id: "pa-diff",
+      group: "Project actions",
+      keywords: "diff changes git status show changes pick project folder",
+      rank: 3,
+      label: (
+        <>
+          <GitCompare size={13} className="text-accent" /> Show changes (Diff) — …
+        </>
+      ),
+      onSelect: () =>
+        openPicker({
+          title: "Show changes in…",
+          placeholder: "Pick a folder or project to show its diff…",
+          run: (t) => {
+            if (t.kind === "project") selectTarget(t);
+            setFocusTab("diff");
+          },
+        }),
+    });
 
     return out;
   }, [
@@ -479,9 +564,8 @@ export function CommandPalette() {
     boards,
     selectedProject,
     selectedRoot,
-    rootAsProject,
     selectRoot,
-    targetProject,
+    cfg,
     sessionActions,
     qc,
     pushToast,
@@ -546,6 +630,102 @@ export function CommandPalette() {
 
   const close = () => setPaletteOpen(false);
 
+  // ── Second stage: pick the target (folder root or project) for a command ──
+  if (pending) {
+    const ql = query.trim();
+    const matches = targets.filter(
+      (t) => !ql || fuzzy(`${t.name} ${t.path} ${t.kind}`, ql),
+    );
+    const rootTargets = matches.filter((t) => t.kind === "root");
+    const projectTargets = matches.filter((t) => t.kind === "project");
+    const runTarget = async (t: PaletteTarget) => {
+      close();
+      try {
+        await pending.run(t);
+      } catch (err) {
+        pushToast(String(err), "error");
+      }
+    };
+    const groupCls =
+      "[&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.07em] [&_[cmdk-group-heading]]:text-faint [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5";
+    const itemCls =
+      "flex items-center gap-2 px-2 py-1.5 rounded-sm text-[14.5px] text-muted aria-selected:bg-panel2 aria-selected:text-text aria-disabled:opacity-40 cursor-pointer";
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-[color:var(--overlay)] flex items-start justify-center pt-[10vh] px-3"
+        onClick={close}
+      >
+        <div
+          className="w-[560px] max-w-full max-h-[85vh] flex flex-col bg-panel border border-border-strong rounded-[10px] shadow-overlay overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Command key={`pick-${pending.title}`} label={`Pick target for ${pending.title}`} shouldFilter={false} loop>
+            <div className="flex items-center gap-2 border-b border-border px-3">
+              <button
+                className="text-faint hover:text-text p-1 -ml-1 shrink-0"
+                title="Back (Esc)"
+                onClick={() => {
+                  setPending(null);
+                  setQuery("");
+                }}
+              >
+                ‹
+              </button>
+              <span className="text-[13px] text-faint shrink-0 max-w-[45%] truncate" title={pending.title}>
+                {pending.title}
+              </span>
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={pending.placeholder}
+                className="w-full bg-transparent py-3 text-[15.5px] text-text placeholder:text-dim outline-none"
+              />
+            </div>
+            <Command.List className="flex-1 min-h-0 max-h-[55vh] overflow-y-auto p-1.5">
+              {matches.length === 0 && (
+                <div className="px-2 py-3 text-[14px] text-dim">No matching folders or projects for “{ql}”.</div>
+              )}
+              {rootTargets.length > 0 && (
+                <Command.Group heading="Folders" className={groupCls}>
+                  {rootTargets.map((t) => (
+                    <Command.Item
+                      key={`root-${t.path}`}
+                      value={`root-${t.path}`}
+                      className={itemCls}
+                      onSelect={() => void runTarget(t)}
+                    >
+                      <FolderGit2 size={13} className="text-faint" />
+                      <AgentLogo agent={agentForRoot(cfg, t.path)} size={14} className="shrink-0" />
+                      <span className="mono">{t.name}</span>
+                      <span className="text-faint truncate text-[13px]">{t.path}</span>
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              )}
+              {projectTargets.length > 0 && (
+                <Command.Group heading="Projects" className={groupCls}>
+                  {projectTargets.map((t) => (
+                    <Command.Item
+                      key={`proj-${t.path}`}
+                      value={`proj-${t.path}`}
+                      className={itemCls}
+                      onSelect={() => void runTarget(t)}
+                    >
+                      <GitBranch size={13} className="text-faint" />
+                      <span>{t.name}</span>
+                      <span className="mono text-[12.5px] text-dim ml-auto truncate">{t.path}</span>
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              )}
+            </Command.List>
+          </Command>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[color:var(--overlay)] flex items-start justify-center pt-[10vh] px-3"
@@ -582,9 +762,13 @@ export function CommandPalette() {
                     disabled={e.disabled}
                     className="flex items-center gap-2 px-2 py-1.5 rounded-sm text-[14.5px] text-muted aria-selected:bg-panel2 aria-selected:text-text aria-disabled:opacity-40 cursor-pointer"
                     onSelect={async () => {
-                      close();
+                      pickerOpeningRef.current = false;
                       try {
-                        await e.onSelect();
+                        const r = e.onSelect();
+                        // Commands that ask for a target (openPicker) keep the
+                        // palette open; everything else closes it.
+                        if (!pickerOpeningRef.current) close();
+                        await r;
                       } catch (err) {
                         pushToast(String(err), "error");
                       }

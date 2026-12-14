@@ -56,24 +56,12 @@ export default function App() {
         e.preventDefault();
         useHarbor.getState().setCheatsheetOpen(!useHarbor.getState().cheatsheetOpen);
       }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
-        const st = useHarbor.getState();
-        // When Sessions is already mounted it handles ⌘T itself (so the new
-        // tab can be inserted right after the active one).
-        const sessionsMounted = st.mode === "focus" && st.focusTab === "sessions";
-        const shellDir = st.selectedProject?.path ?? st.selectedRoot;
-        if (shellDir && !sessionsMounted) {
-          e.preventDefault();
-          st.setMode("focus");
-          st.setFocusTab("sessions");
-          api
-            .spawnAgent("zsh", shellDir, ["-l"])
-            .then((id) => {
-              st.setFocusSessionId(id);
-              qc.invalidateQueries({ queryKey: ["sessions"] });
-            })
-            .catch((e) => st.pushToast(`Could not start shell: ${String(e)}`, "error"));
-        }
+      // ⌘T → "New shell in…" and ⌘Y → "New agent in…": open the command palette
+      // straight on its second-stage target picker (folder root or project).
+      const k = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (k === "t" || k === "y")) {
+        e.preventDefault();
+        useHarbor.getState().openPalette(k === "t" ? "new-shell" : "new-agent");
       }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();

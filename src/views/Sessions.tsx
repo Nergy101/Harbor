@@ -405,9 +405,8 @@ export function Sessions() {
         return;
       }
       if (k === "t" && !e.shiftKey) {
-        if (e.defaultPrevented) return; // App.tsx handles ⌘T globally
-        e.preventDefault();
-        kbRef.current.spawn("zsh", ["-l"]);
+        // ⌘T is handled globally by App.tsx → opens the palette on "New shell in…".
+        return;
       } else if (k === "w" && !e.shiftKey) {
         const id = kbRef.current.activeId;
         if (id != null) {

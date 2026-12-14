@@ -81,6 +81,11 @@ interface HarborState {
 
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
+  /** Preset that opens the palette directly on the second-stage target picker
+   *  (⌘T → "New shell in…", ⌘Y → "New agent in…"). Cleared by the palette. */
+  palettePreset: "new-shell" | "new-agent" | null;
+  setPalettePreset: (p: "new-shell" | "new-agent" | null) => void;
+  openPalette: (preset?: "new-shell" | "new-agent") => void;
 
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
@@ -176,6 +181,9 @@ export const useHarbor = create<HarborState>((set, get) => ({
 
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  palettePreset: null,
+  setPalettePreset: (palettePreset) => set({ palettePreset }),
+  openPalette: (preset) => set({ paletteOpen: true, palettePreset: preset ?? null }),
 
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),

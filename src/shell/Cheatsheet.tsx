@@ -19,7 +19,8 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
   {
     title: "Sessions / terminals",
     rows: [
-      ["⌘T", "New shell session in the selected project"],
+      ["⌘T", "New shell in… (pick a folder or project)"],
+      ["⌘Y", "New agent in… (pick a folder or project)"],
       ["⌘W", "Close the active session tab"],
       ["⌘1 … ⌘9", "Jump to session tab N"],
       ["⌘F", "Find in the terminal"],
