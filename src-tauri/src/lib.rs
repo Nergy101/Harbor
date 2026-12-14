@@ -565,9 +565,15 @@ async fn agent_task(
     };
     let mut prompt = prompt;
     if let Some(extra_ctx) = context.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-        prompt.push_str("\n\nContext from Harbor (worktrees across all projects):\n");
-        prompt.push_str(extra_ctx);
-        prompt.push_str("\n\nInspect the actual repositories/worktrees before deciding. Propose which to REMOVE (outdated) and which to KEEP, with one-line reasons, and list the exact commands per worktree. Do not remove anything yet — wait for my go-ahead.");
+        if kind == "decide" {
+            prompt.push_str("\n\nHere are the repositories under this folder that need attention:\n");
+            prompt.push_str(extra_ctx);
+            prompt.push_str("\n\nGo through each of these repositories, one by one (cd into it): inspect the uncommitted changes / ahead / behind state and clean it up the same careful way — commit with sensible message(s), sync with upstream if safe (never force-push, never reset or discard work), push if ahead — and leave it clean and synced. Skip any repository that is already clean and in sync. Report what you did per repository at the end.");
+        } else {
+            prompt.push_str("\n\nContext from Harbor (worktrees across all projects):\n");
+            prompt.push_str(extra_ctx);
+            prompt.push_str("\n\nInspect the actual repositories/worktrees before deciding. Propose which to REMOVE (outdated) and which to KEEP, with one-line reasons, and list the exact commands per worktree. Do not remove anything yet — wait for my go-ahead.");
+        }
     }
 
     let extra: Vec<String> = root_key

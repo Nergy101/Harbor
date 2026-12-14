@@ -145,28 +145,57 @@ export function HomeOverview({
     return [...byRoot.values()].sort((a, b) => a.label.localeCompare(b.label));
   }, [attention, cfg]);
 
-  /** Run "decide and clean up" for one list of projects, one by one. */
-  const decideAndCleanup = async (list: ProjectInfo[], key: string) => {
+  /** Run "decide and clean up" for one list of projects.
+   *  - With `rootDir`: ONE session started in the folder root itself (e.g. ~/code),
+   *    told which of its repos need attention → the sidebar shows the root and
+   *    Sessions scopes to it.
+   *  - Without `rootDir` (whole card): one session per project, in each project. */
+  const decideAndCleanup = async (list: ProjectInfo[], key: string, rootDir?: string) => {
     if (agentBusy || list.length === 0) return;
     setAgentBusy(key);
     try {
       let started = 0;
-      for (const p of list.slice(0, 10)) {
+      if (rootDir) {
+        const context = list
+          .slice(0, 10)
+          .map(
+            (p) =>
+              `- ${p.name} (${p.path}): branch ${p.branch ?? "(detached)"}${
+                p.dirty ? ", DIRTY (uncommitted changes)" : ", clean"
+              }${p.ahead > 0 ? `, ahead ${p.ahead}` : ""}${p.behind > 0 ? `, behind ${p.behind}` : ""}`,
+          )
+          .join("\n");
         try {
-          const res = await api.agentTask(p.path, "decide");
+          const res = await api.agentTask(rootDir, "decide", undefined, context);
           qc.invalidateQueries({ queryKey: ["sessions"] });
+          qc.invalidateQueries({ queryKey: ["allHistory"] });
+          selectRoot(rootDir);
           setFocusSessionId(res.session_id);
-          started++;
+          setFocusTab("sessions");
+          setMode("focus");
+          pushToast(`${res.agent} is cleaning up ${list.length} project${list.length === 1 ? "" : "s"} in ${rootDir.split("/").pop() || rootDir}…`, "info");
+          started = 1;
         } catch (e) {
-          pushToast(`Skipped ${p.name}: ${String(e)}`, "error");
+          pushToast(`Could not start agent: ${String(e)}`, "error");
         }
-      }
-      if (started > 0) {
-        qc.invalidateQueries({ queryKey: ["sessions"] });
-        qc.invalidateQueries({ queryKey: ["allHistory"] });
-        setFocusTab("sessions");
-        setMode("focus");
-        pushToast(`Started ${started} cleanup session${started === 1 ? "" : "s"}`, "ok");
+      } else {
+        for (const p of list.slice(0, 10)) {
+          try {
+            const res = await api.agentTask(p.path, "decide");
+            qc.invalidateQueries({ queryKey: ["sessions"] });
+            setFocusSessionId(res.session_id);
+            started++;
+          } catch (e) {
+            pushToast(`Skipped ${p.name}: ${String(e)}`, "error");
+          }
+        }
+        if (started > 0) {
+          qc.invalidateQueries({ queryKey: ["sessions"] });
+          qc.invalidateQueries({ queryKey: ["allHistory"] });
+          setFocusTab("sessions");
+          setMode("focus");
+          pushToast(`Started ${started} cleanup session${started === 1 ? "" : "s"}`, "ok");
+        }
       }
     } finally {
       setAgentBusy(null);
@@ -360,7 +389,7 @@ export function HomeOverview({
                       className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-accent/40 bg-accent-soft text-[12.5px] text-accent hover:border-accent transition-colors disabled:opacity-50"
                       title={`One agent goes through the ${g.label} projects listed here, one by one: decides what to clean up and does it (commits, syncs, pushes)`}
                       disabled={!!agentBusy}
-                      onClick={() => decideAndCleanup(g.items, g.root)}
+                      onClick={() => decideAndCleanup(g.items, g.root, g.root)}
                     >
                       <Sparkles size={12} />
                       {agentBusy === g.root ? "Cleaning up…" : "Let agent clean up"}
@@ -434,8 +463,8 @@ export function HomeOverview({
             <p className="text-[12px] text-dim mt-3">
               Populated from the current git state, grouped per folder. The header button runs{" "}
               <span className="text-muted">decide and clean up</span> on every project here, one by
-              one; each folder's <span className="text-muted">Let agent clean up</span> button is
-              scoped to that folder only. <span className="text-muted">Ask agent</span> starts a session that first asks you
+              one; each folder's <span className="text-muted">Let agent clean up</span> button opens
+              one session in that folder root, told which of its projects need attention. <span className="text-muted">Ask agent</span> starts a session that first asks you
               clarifying questions. Uses each folder's configured agent
               {attention[0] ? ` (${agentForProject(cfg, attention[0])})` : ""} — also editable in
               Settings.
