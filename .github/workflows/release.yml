@@ -327,6 +327,32 @@ jobs:
           mv dist/latest.json latest.json
           node -e "JSON.parse(require('fs').readFileSync('latest.json','utf8')); console.log('latest.json valid')"
 
+      # The GitHub Release body is the CHANGELOG.md section for this version
+      # (written by scripts/release.sh via scripts/changelog.mjs on the bump
+      # commit). Falls back to a short note when the section is missing (e.g.
+      # workflow_dispatch for an old tag).
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          notes="$(node scripts/changelog.mjs --notes "$VERSION" 2>/dev/null || true)"
+          if [ -z "$notes" ]; then
+            notes="Harbor ${TAG}. No CHANGELOG.md section for this version — see the repository history."
+          fi
+          prev="$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)"
+          {
+            printf '%s\n' "$notes"
+            printf '\n---\n\n'
+            printf '**Changelog:** [CHANGELOG.md](https://github.com/%s/blob/main/CHANGELOG.md)' "${GITHUB_REPOSITORY}"
+            if [ -n "$prev" ]; then
+              printf ' · **Compare:** [%s...%s](https://github.com/%s/compare/%s...%s)' "$prev" "$TAG" "${GITHUB_REPOSITORY}" "$prev" "$TAG"
+            fi
+            printf '\n'
+          } > release-notes.md
+          echo "Release notes:"
+          cat release-notes.md
+
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
@@ -334,7 +360,7 @@ jobs:
           name: Harbor ${{ needs.version.outputs.tag }}
           prerelease: ${{ needs.version.outputs.prerelease }}
           make_latest: true
-          generate_release_notes: true
+          body_path: release-notes.md
           files: dist/**
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

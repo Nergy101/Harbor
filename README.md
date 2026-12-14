@@ -275,6 +275,38 @@ Options: `--bump <patch|minor|major>`, `--dry-run`, `--no-push`, `--allow-branch
 `--tag-current` tags the current commit as `v<version>` without a bump commit — used for the
 very first release (when the manifests already carry that version) or to re-tag.
 
+### CHANGELOG.md
+
+Every version bump keeps **[CHANGELOG.md](CHANGELOG.md)** up to date:
+`scripts/release.sh` runs `scripts/changelog.mjs <version>` before committing, which collects
+every commit since the previous release tag (`v*`) and prepends a [Keep a Changelog](https://keepachangelog.com/)-style
+section:
+
+```markdown
+## [0.1.4] - 2026-01-02
+
+### Added
+- …
+### Changed
+- …
+### Fixed
+- …
+```
+
+Conventional commit prefixes pick the section (`feat:` → Added, `fix:` → Fixed, anything else
+→ Changed); `🔖 chore(release): …` bump commits are skipped. The bumps are committed together
+(`🔖 chore(release): vX.Y.Z`), so the CHANGELOG always matches the tag.
+
+The release workflow uses the same section as the **GitHub Release body**
+(`node scripts/changelog.mjs --notes <version>`), plus a link to CHANGELOG.md and a compare
+link against the previous tag:
+
+```bash
+node scripts/changelog.mjs 0.1.4            # prepend the entry for 0.1.4
+node scripts/changelog.mjs --notes 0.1.4    # print 0.1.4's release notes
+node scripts/changelog.mjs --rev v0.1.3 --date 2026-12-14 0.1.3   # backfill an old tag
+```
+
 ### The release workflow — `.github/workflows/release.yml`
 
 On a `v*` tag (or `workflow_dispatch` with a `version` input, which publishes without tagging):
@@ -396,11 +428,13 @@ Harbor/
 │   ├── icons/                  # app icon (anchor) — generated with `npx tauri icon`
 │   └── tauri.conf.json         # app identifier, window, bundle config
 ├── scripts/
-│   └── release.sh              # the release & version-tagging script
+│   ├── release.sh              # the release & version-tagging script
+│   └── changelog.mjs           # keeps CHANGELOG.md + release notes in sync
 ├── .github/workflows/
 │   ├── build.yml               # code checks + tests (CI)
 │   └── release.yml             # v* tag → builds 6 targets → GitHub Release
 ├── Makefile                    # developer task runner (`make help`)
+├── CHANGELOG.md                # one section per release (what changed since the last tag)
 └── README.md
 ```
 

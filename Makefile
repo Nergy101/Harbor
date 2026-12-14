@@ -191,6 +191,11 @@ release-secrets: ## Upload the updater signing key (~/.tauri/harbor.key) to GitH
 	gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < $(HOME)/.tauri/harbor.key.password
 	@echo "Updater signing secrets uploaded to GitHub Actions."
 
+.PHONY: changelog
+changelog: ## Preview the CHANGELOG.md entry for a release: make changelog VERSION=0.1.4
+	@test -n "$(VERSION)" || { echo "Usage: make changelog VERSION=0.1.4" >&2; exit 1; }
+	@node scripts/changelog.mjs --print "$(VERSION)"
+
 .PHONY: release-tags
 release-tags: ## List released tags (newest first)
 	@git tag --sort=-v:refname | grep '^v' | sed -n '1,20p' || echo "No release tags yet."

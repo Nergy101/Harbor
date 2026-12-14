@@ -16,7 +16,9 @@
 #        src-tauri/tauri.conf.json (Tauri bundle version)
 #        src-tauri/Cargo.toml     (Rust crate)
 #        src-tauri/Cargo.lock     (the harbor [[package]] entry)
-#   3. Commits the bump:  🔖 chore(release): vX.Y.Z
+#   3. Prepends CHANGELOG.md with the commits since the previous release tag
+#      (scripts/changelog.mjs), then commits the bump + changelog:
+#        🔖 chore(release): vX.Y.Z
 #   4. Tags the commit:   vX.Y.Z   (annotated)
 #   5. Pushes the commit and the tag to origin → triggers
 #      .github/workflows/release.yml, which builds and publishes the
@@ -195,6 +197,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  src-tauri/tauri.conf.json ${CURRENT} → ${VERSION}"
     echo "  src-tauri/Cargo.toml      ${CURRENT} → ${VERSION}"
     echo "  src-tauri/Cargo.lock      ${CURRENT} → ${VERSION}"
+    echo "  CHANGELOG.md              prepend entry (commits since previous release tag)"
     echo "Then: git commit -m '🔖 chore(release): v${VERSION}', git tag -a ${TAG}, git push origin ${BRANCH} ${TAG}"
   fi
   exit 0
@@ -246,7 +249,12 @@ else
     grep -q "$VERSION" "$f" || die "version bump did not land in $f"
   done
 
-  git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+  # CHANGELOG.md: prepend the entry for this release, documenting every commit
+  # since the previous release tag (release-bump commits are skipped).
+  echo "Updating CHANGELOG.md..."
+  node scripts/changelog.mjs "$VERSION"
+
+  git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock CHANGELOG.md
   git commit -m "🔖 chore(release): v${VERSION}"
 fi
 
