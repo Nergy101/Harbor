@@ -127,6 +127,50 @@ export function HomeOverview({
       .sort((a, b) => score(b) - score(a));
   }, [projects]);
 
+  // ---- Needs attention grouped by configured folder (root) ----------------------
+  const attentionGroups = useMemo(() => {
+    const byRoot = new Map<string, { root: string; label: string; items: ProjectInfo[] }>();
+    for (const p of attention) {
+      let g = byRoot.get(p.root);
+      if (!g) {
+        const cfgKey = Object.keys(cfg?.roots ?? {}).find((k) => p.root.endsWith(k.replace(/^~\//, "")));
+        const short = p.root.replace(/^\/Users\/[^/]+/, "~");
+        g = { root: p.root, label: cfgKey ?? short, items: [] };
+        byRoot.set(p.root, g);
+      }
+      g.items.push(p);
+    }
+    return [...byRoot.values()].sort((a, b) => a.label.localeCompare(b.label));
+  }, [attention, cfg]);
+
+  /** Run "decide and clean up" for one list of projects, one by one. */
+  const decideAndCleanup = async (list: ProjectInfo[], key: string) => {
+    if (agentBusy || list.length === 0) return;
+    setAgentBusy(key);
+    try {
+      let started = 0;
+      for (const p of list.slice(0, 10)) {
+        try {
+          const res = await api.agentTask(p.path, "decide");
+          qc.invalidateQueries({ queryKey: ["sessions"] });
+          setFocusSessionId(res.session_id);
+          started++;
+        } catch (e) {
+          pushToast(`Skipped ${p.name}: ${String(e)}`, "error");
+        }
+      }
+      if (started > 0) {
+        qc.invalidateQueries({ queryKey: ["sessions"] });
+        qc.invalidateQueries({ queryKey: ["allHistory"] });
+        setFocusTab("sessions");
+        setMode("focus");
+        pushToast(`Started ${started} cleanup session${started === 1 ? "" : "s"}`, "ok");
+      }
+    } finally {
+      setAgentBusy(null);
+    }
+  };
+
   // ---- Stacks breakdown (donut) -------------------------------------------------
   const stacks = useMemo(() => {
     const counts = new Map<string, number>();
@@ -282,35 +326,10 @@ export function HomeOverview({
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-accent/40 bg-accent-soft text-[12.5px] text-accent hover:border-accent transition-colors disabled:opacity-50"
                 title="One agent goes through every project listed here, one by one: decides what to clean up and does it (commits, syncs, pushes)"
                 disabled={!!agentBusy}
-                onClick={async () => {
-                  if (agentBusy) return;
-                  setAgentBusy("all");
-                  try {
-                    let started = 0;
-                    for (const p of attention.slice(0, 10)) {
-                      try {
-                        const res = await api.agentTask(p.path, "decide");
-                        qc.invalidateQueries({ queryKey: ["sessions"] });
-                        setFocusSessionId(res.session_id);
-                        started++;
-                      } catch (e) {
-                        pushToast(`Skipped ${p.name}: ${String(e)}`, "error");
-                      }
-                    }
-                    if (started > 0) {
-                      qc.invalidateQueries({ queryKey: ["sessions"] });
-                      qc.invalidateQueries({ queryKey: ["allHistory"] });
-                      setFocusTab("sessions");
-                      setMode("focus");
-                      pushToast(`Started ${started} cleanup session${started === 1 ? "" : "s"}`, "ok");
-                    }
-                  } finally {
-                    setAgentBusy(null);
-                  }
-                }}
+                onClick={() => decideAndCleanup(attention, "all")}
               >
                 <Sparkles size={13} />
-                Let agent decide and clean up
+                {agentBusy === "all" ? "Cleaning up…" : "Let agent decide and clean up"}
               </button>
             </span>
           ) : undefined
@@ -325,72 +344,96 @@ export function HomeOverview({
           <p className="text-dim text-[14px] py-1">All projects are clean and in sync.</p>
         ) : (
           <>
-            <ul className="space-y-1">
-              {attention.slice(0, 10).map((p) => (
-                <li key={p.path} className="flex items-center gap-2 py-1 min-w-0 flex-wrap">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      p.dirty ? "bg-warn" : p.behind > 0 ? "bg-danger" : "bg-ok"
-                    }`}
-                  />
-                  <button
-                    className="text-[14.5px] text-text2 truncate hover:text-accent text-left"
-                    onClick={() => selectProject(p)}
-                    title={p.path}
-                  >
-                    {p.name}
-                  </button>
-                  <span className="mono text-[12px] text-faint shrink-0">{p.branch ?? "—"}</span>
-                  <span className="flex items-center gap-1.5 text-[12.5px] shrink-0">
-                    {p.dirty && <span className="text-warn">dirty</span>}
-                    {p.ahead > 0 && <span className="text-ok">↑{p.ahead}</span>}
-                    {p.behind > 0 && <span className="text-danger">↓{p.behind}</span>}
-                  </span>
-                  <span className="ml-auto flex items-center gap-1 shrink-0 flex-wrap">
+            <div className="space-y-2">
+              {attentionGroups.map((g) => (
+                <div key={g.root} className="rounded-sm border border-border/70 bg-panel2/40">
+                  <div className="flex items-center gap-2 px-2.5 py-1.5 flex-wrap">
+                    <span className="mono text-[13px] text-text2 truncate" title={g.root}>
+                      {g.label}
+                    </span>
+                    <span className="text-[12px] text-faint">
+                      {g.items.length} project{g.items.length === 1 ? "" : "s"}
+                    </span>
                     <button
-                      className={btn}
-                      title="Show changes (Diff)"
-                      onClick={() => {
-                        selectProject(p);
-                        setFocusTab("diff");
-                      }}
-                    >
-                      <GitCompare size={12} /> Diff
-                    </button>
-                    {p.ahead > 0 && (
-                      <button className={btn} title="git push" onClick={() => gitOp(p.path, "push", "Push")}>
-                        <ArrowUpFromLine size={12} /> Push
-                      </button>
-                    )}
-                    {p.behind > 0 && (
-                      <button className={btn} title="git pull --ff-only" onClick={() => gitOp(p.path, "pull", "Pull")}>
-                        <ArrowDownToLine size={12} /> Pull
-                      </button>
-                    )}
-                    <button
-                      className={`${btn} !text-accent !border-accent/40 hover:!bg-accent-soft`}
-                      title={`Ask the ${p.name} agent: it asks clarifying questions about the repo state and what to do next`}
+                      className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-accent/40 bg-accent-soft text-[12.5px] text-accent hover:border-accent transition-colors disabled:opacity-50"
+                      title={`One agent goes through the ${g.label} projects listed here, one by one: decides what to clean up and does it (commits, syncs, pushes)`}
                       disabled={!!agentBusy}
-                      onClick={() => runAgentTask(p.path, "ask", undefined, p)}
+                      onClick={() => decideAndCleanup(g.items, g.root)}
                     >
-                      <MessageSquareText size={12} />
-                      {agentBusy === `${p.path}:ask` ? "Starting…" : "Ask agent"}
+                      <Sparkles size={12} />
+                      {agentBusy === g.root ? "Cleaning up…" : "Let agent clean up"}
                     </button>
-                    <button
-                      className={btn}
-                      title={`Open a shell in ${p.name}`}
-                      onClick={() => openSession(p.path)}
-                    >
-                      <TerminalSquare size={12} />
-                    </button>
-                  </span>
-                </li>
+                  </div>
+                  <ul className="px-2 pb-1.5 pt-0.5 space-y-0.5">
+                    {g.items.map((p) => (
+                      <li key={p.path} className="flex items-center gap-2 py-1 min-w-0 flex-wrap">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            p.dirty ? "bg-warn" : p.behind > 0 ? "bg-danger" : "bg-ok"
+                          }`}
+                        />
+                        <button
+                          className="text-[14.5px] text-text2 truncate hover:text-accent text-left"
+                          onClick={() => selectProject(p)}
+                          title={p.path}
+                        >
+                          {p.name}
+                        </button>
+                        <span className="mono text-[12px] text-faint shrink-0">{p.branch ?? "—"}</span>
+                        <span className="flex items-center gap-1.5 text-[12.5px] shrink-0">
+                          {p.dirty && <span className="text-warn">dirty</span>}
+                          {p.ahead > 0 && <span className="text-ok">↑{p.ahead}</span>}
+                          {p.behind > 0 && <span className="text-danger">↓{p.behind}</span>}
+                        </span>
+                        <span className="ml-auto flex items-center gap-1 shrink-0 flex-wrap">
+                          <button
+                            className={btn}
+                            title="Show changes (Diff)"
+                            onClick={() => {
+                              selectProject(p);
+                              setFocusTab("diff");
+                            }}
+                          >
+                            <GitCompare size={12} /> Diff
+                          </button>
+                          {p.ahead > 0 && (
+                            <button className={btn} title="git push" onClick={() => gitOp(p.path, "push", "Push")}>
+                              <ArrowUpFromLine size={12} /> Push
+                            </button>
+                          )}
+                          {p.behind > 0 && (
+                            <button className={btn} title="git pull --ff-only" onClick={() => gitOp(p.path, "pull", "Pull")}>
+                              <ArrowDownToLine size={12} /> Pull
+                            </button>
+                          )}
+                          <button
+                            className={`${btn} !text-accent !border-accent/40 hover:!bg-accent-soft`}
+                            title={`Ask the ${p.name} agent: it asks clarifying questions about the repo state and what to do next`}
+                            disabled={!!agentBusy}
+                            onClick={() => runAgentTask(p.path, "ask", undefined, p)}
+                          >
+                            <MessageSquareText size={12} />
+                            {agentBusy === `${p.path}:ask` ? "Starting…" : "Ask agent"}
+                          </button>
+                          <button
+                            className={btn}
+                            title={`Open a shell in ${p.name}`}
+                            onClick={() => openSession(p.path)}
+                          >
+                            <TerminalSquare size={12} />
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
             <p className="text-[12px] text-dim mt-3">
-              Populated from the current git state. The button in this card's header runs{" "}
+              Populated from the current git state, grouped per folder. The header button runs{" "}
               <span className="text-muted">decide and clean up</span> on every project here, one by
-              one; <span className="text-muted">Ask agent</span> starts a session that first asks you
+              one; each folder's <span className="text-muted">Let agent clean up</span> button is
+              scoped to that folder only. <span className="text-muted">Ask agent</span> starts a session that first asks you
               clarifying questions. Uses each folder's configured agent
               {attention[0] ? ` (${agentForProject(cfg, attention[0])})` : ""} — also editable in
               Settings.
