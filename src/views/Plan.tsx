@@ -3,17 +3,20 @@
 //!  1. Ticket number (Azure DevOps / Linear / GitHub) → creates/reuses a
 //!     worktree + gathers context, then optionally starts the planning agent.
 //!  2. Free-text prompt → spawns the root's configured agent CLI in planning
-//!     mode and opens the Transcript.
+//!     mode and opens Sessions.
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles, Ticket, Play, Loader2, GitBranch } from "lucide-react";
 import { api, type BeginWorkResult } from "@/lib/tauri";
 import { useHarbor } from "@/store";
+import { AgentLogo } from "@/shell/AgentLogo";
 
 type Mode = "ticket" | "prompt";
 
 export function Plan() {
-  const { selectedProject, setFocusTab, planSession, setPlanSession } = useHarbor();
+  const { selectedProject, setFocusTab, planSessions, setPlanSession, setFocusSessionId } = useHarbor();
+  const planSession = selectedProject ? planSessions[selectedProject.path] ?? null : null;
+  const qc = useQueryClient();
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const [mode, setMode] = useState<Mode>("ticket");
   const [ticket, setTicket] = useState("");
@@ -64,7 +67,9 @@ export function Plan() {
         title: ticketNumber ? `${ticketNumber} — ${text.slice(0, 60)}` : text.slice(0, 80),
         startedAt: Date.now(),
       });
-      setFocusTab("transcript");
+      setFocusSessionId(res.session_id);
+      qc.invalidateQueries({ queryKey: ["sessions"] });
+      setFocusTab("sessions");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -109,8 +114,9 @@ export function Plan() {
           <GitBranch size={11} className="text-accent" />
           {rootLabel}
         </span>
-        <span className="chip">
-          agent <span className="mono text-text2">{agent}</span>
+        <span className="chip inline-flex items-center gap-1.5">
+          <AgentLogo agent={agent} size={13} />
+          <span className="mono text-text2">{agent}</span>
         </span>
         <span className="chip">
           tracker <span className="mono text-text2">{tracker ?? "none"}</span>
@@ -232,15 +238,15 @@ export function Plan() {
 
       {error && <div className="text-danger text-[11.5px]">{error}</div>}
 
-      {planSession && planSession.cwd === selectedProject.path && (
+      {planSession && (
         <div className="card p-3 text-[11.5px] text-muted flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-ok" />
           Planning session running with <span className="mono text-text2">{planSession.agent}</span>
           <button
             className="ml-auto btn-ghost !py-1 !px-2.5"
-            onClick={() => setFocusTab("transcript")}
+            onClick={() => setFocusTab("sessions")}
           >
-            Open transcript
+            Open sessions
           </button>
         </div>
       )}

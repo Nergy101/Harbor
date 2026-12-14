@@ -30,7 +30,7 @@ interface HarborState {
   setSettingsOpen: (open: boolean) => void;
 
   // Focus pane tab
-  focusTab: "plan" | "transcript" | "terminal" | "diff" | "board";
+  focusTab: "plan" | "sessions" | "diff" | "board";
   setFocusTab: (t: HarborState["focusTab"]) => void;
 
   // Bookmarks (project paths)
@@ -38,9 +38,15 @@ interface HarborState {
   setBookmarks: (paths: string[]) => void;
   toggleBookmark: (path: string) => void;
 
-  // Active planning session (spawned from the Plan tab)
-  planSession: PlanSession | null;
+  // Planning sessions, keyed by project path (cwd), so each project's
+  // Transcript tab shows its own session instead of a global last-one.
+  planSessions: Record<string, PlanSession>;
   setPlanSession: (s: PlanSession | null) => void;
+
+  // Session to open in the Transcript tab when jumping in from elsewhere
+  // (e.g. the Home Agents card "go into" button).
+  focusSessionId: number | null;
+  setFocusSessionId: (id: number | null) => void;
 }
 
 export const useHarbor = create<HarborState>((set, get) => ({
@@ -70,6 +76,13 @@ export const useHarbor = create<HarborState>((set, get) => ({
     set({ bookmarks: next });
   },
 
-  planSession: null,
-  setPlanSession: (planSession) => set({ planSession }),
+  planSessions: {},
+  setPlanSession: (s) =>
+    set((st) => {
+      if (!s) return { planSessions: {} };
+      return { planSessions: { ...st.planSessions, [s.cwd]: s } };
+    }),
+
+  focusSessionId: null,
+  setFocusSessionId: (focusSessionId) => set({ focusSessionId }),
 }));

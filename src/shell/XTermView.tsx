@@ -56,7 +56,9 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
     const host = hostRef.current;
     if (!host) return;
     const term = new XTerm({
-      fontFamily: '"JetBrains Mono", ui-monospace, Menlo, monospace',
+      // Menlo/JetBrains first; Fira Code Nerd Font fills in box-drawing /
+      // powerline glyphs that Claude Code and other TUIs emit.
+      fontFamily: '"JetBrains Mono", "FiraCode Nerd Font Mono", "Fira Code Nerd Font", Menlo, ui-monospace, monospace',
       fontSize: 12,
       lineHeight: 1.25,
       cursorBlink: true,
@@ -71,6 +73,15 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
     } catch {
       /* not measured yet */
     }
+    // Leave app-level shortcuts to Harbor instead of forwarding them to the
+    // PTY (xterm sends Cmd+<letter> as input on macOS by default).
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === "keydown" && ev.metaKey && !ev.shiftKey && !ev.altKey) {
+        const k = ev.key.toLowerCase();
+        if (k === "t" || k === "w" || k === "," || k === "k") return false;
+      }
+      return true;
+    });
     termRef.current = term;
 
     const resize = () => {
@@ -109,15 +120,26 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
     const unlisteners: (() => void)[] = [];
     let owned: number | null = null; // only kill sessions we spawned
 
+    // PTY output arrives base64-encoded raw bytes. xterm.js decodes UTF-8
+    // incrementally across writes, so multi-byte glyphs split by a read
+    // boundary (or by chunking) render correctly instead of as U+FFFD.
+    const decodeB64 = (b64: string): Uint8Array => {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+
     const attach = async (id: number) => {
       sessionRef.current = id;
       setStatus("running");
-      const pending: string[] = [];
+      const pending: Uint8Array[] = [];
       let ready = false;
       unlisteners.push(
         await listen<string>(`session://output/${id}`, (ev) => {
-          if (ready) term.write(ev.payload);
-          else pending.push(ev.payload);
+          const bytes = decodeB64(ev.payload);
+          if (ready) term.write(bytes);
+          else pending.push(bytes);
         }),
       );
       unlisteners.push(
@@ -130,6 +152,13 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
       ready = true;
       for (const chunk of pending) term.write(chunk);
       api.sessionResize(id, term.rows, term.cols).catch(() => {});
+      // Make the terminal take keyboard input right away (typing in a
+      // freshly-attached session shouldn't need an extra click).
+      try {
+        term.focus();
+      } catch {
+        /* ignore */
+      }
     };
 
     (async () => {
@@ -198,7 +227,11 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
           </button>
         </div>
       )}
-      <div ref={hostRef} className="flex-1 min-h-0 w-full overflow-hidden" />
+      <div
+        ref={hostRef}
+        className="flex-1 min-h-0 w-full overflow-hidden"
+        onMouseDown={() => termRef.current?.focus()}
+      />
       {err && (
         <div className="px-2.5 py-1 border-t border-border text-danger text-[10.5px]">{err}</div>
       )}

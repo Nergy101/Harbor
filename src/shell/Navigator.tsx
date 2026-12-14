@@ -1,10 +1,12 @@
 //! Navigator — left pane of Focus: roots → projects → worktrees.
 import { useState } from "react";
-import { ChevronRight, FolderGit2, GitBranch } from "lucide-react";
+import { ChevronRight, Folder, GitBranch } from "lucide-react";
 import { useHarbor } from "@/store";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/tauri";
 import { AddRootButton } from "@/shell/AddRootButton";
+import { AgentLogo } from "@/shell/AgentLogo";
+import { agentForProject, agentForRoot } from "@/lib/agents";
 
 export function Navigator() {
   const { projects, selectedProject, selectProject } = useHarbor();
@@ -15,6 +17,7 @@ export function Navigator() {
     queryFn: () => (selectedProject ? api.listWorktrees(selectedProject.path) : Promise.resolve([])),
     enabled: !!selectedProject,
   });
+  const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
 
   const byRoot = projects.reduce<Record<string, typeof projects>>((acc, p) => {
     (acc[p.root] ||= []).push(p);
@@ -33,6 +36,7 @@ export function Navigator() {
               size={12}
               className={`transition-transform ${expanded[root] ? "rotate-90" : ""}`}
             />
+            <AgentLogo agent={agentForRoot(cfg, root)} size={13} />
             <span className="mono text-[11px] truncate">{root}</span>
           </button>
           {(expanded[root] ?? true) &&
@@ -44,7 +48,7 @@ export function Navigator() {
                   }`}
                   onClick={() => selectProject(p)}
                 >
-                  <FolderGit2 size={12} className="text-faint shrink-0" />
+                  <AgentLogo agent={agentForProject(cfg, p)} size={13} className="shrink-0" />
                   <span className="truncate">{p.name}</span>
                   {p.dirty && <span className="w-1.5 h-1.5 rounded-full bg-warn shrink-0" />}
                 </button>

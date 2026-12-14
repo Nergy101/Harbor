@@ -1,0 +1,303 @@
+//! Sessions tab — the terminal workspace for a project.
+//! Transcript + Terminal are consolidated here: a tab bar of every PTY session
+//! in the selected project (planning agents started from Plan, agent CLIs,
+//! plain shells) and a full interactive xterm attached to the selected one.
+//! `+ New` starts another shell or agent session in the project directory.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, Plus, Square, TerminalSquare, X } from "lucide-react";
+import { api, type AgentSession } from "@/lib/tauri";
+import { XTermView } from "@/shell/XTermView";
+import { AgentLogo } from "@/shell/AgentLogo";
+import { agentForProject } from "@/lib/agents";
+import { useHarbor } from "@/store";
+
+interface SessionTab {
+  id: number;
+  cli: string;
+  title: string;
+  running: boolean;
+}
+
+export function Sessions() {
+  const { selectedProject, planSessions, setFocusTab, focusSessionId, setFocusSessionId } = useHarbor();
+  const qc = useQueryClient();
+  const [activeId, setActiveId] = useState<number | null>(focusSessionId);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const cwd = selectedProject?.path ?? null;
+
+  const { data: allSessions } = useQuery({
+    queryKey: ["sessions"],
+    queryFn: api.listSessions,
+    refetchInterval: 1500,
+  });
+  const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
+
+  // Sessions living in this project (root dir or a worktree beneath it).
+  const projectSessions: AgentSession[] = useMemo(
+    () =>
+      (allSessions ?? []).filter(
+        (s) => !!cwd && (s.cwd === cwd || s.cwd.startsWith(`${cwd}/`)),
+      ),
+    [allSessions, cwd],
+  );
+
+  // Plan metadata (title) by session id for this project.
+  const planBySession = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const ps of Object.values(planSessions)) {
+      if (cwd && ps.cwd === cwd) m.set(ps.sessionId, ps.title);
+    }
+    return m;
+  }, [planSessions, cwd]);
+
+  const tabs: SessionTab[] = useMemo(() => {
+    const seen = new Set<number>();
+    const out: SessionTab[] = [];
+    for (const s of projectSessions) {
+      seen.add(s.id);
+      out.push({
+        id: s.id,
+        cli: s.cli,
+        title: planBySession.get(s.id) ?? "",
+        running: s.status === "running",
+      });
+    }
+    // Remembered plan sessions that already exited (not in the live list).
+    for (const ps of Object.values(planSessions)) {
+      if (cwd && ps.cwd === cwd && !seen.has(ps.sessionId)) {
+        seen.add(ps.sessionId);
+        out.push({
+          id: ps.sessionId,
+          cli: ps.agent,
+          title: ps.title,
+          running: false,
+        });
+      }
+    }
+    return out;
+  }, [projectSessions, planBySession, planSessions, cwd]);
+
+  // Reset selection when switching projects.
+  useEffect(() => {
+    setActiveId(null);
+    setFocusSessionId(null);
+    setMenuOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cwd]);
+
+  // Jump-in from elsewhere (e.g. "Go into" on Home's Agents card, or Plan).
+  useEffect(() => {
+    if (focusSessionId != null) setActiveId(focusSessionId);
+  }, [focusSessionId]);
+
+  // Close the + menu on outside click.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [menuOpen]);
+
+  const active = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? null;
+
+  const spawn = async (cli: string, args: string[]) => {
+    if (!cwd) return;
+    setBusy(true);
+    setErr(null);
+    setMenuOpen(false);
+    try {
+      const id = await api.spawnAgent(cli, cwd, args);
+      await qc.invalidateQueries({ queryKey: ["sessions"] });
+      setActiveId(id);
+      setFocusSessionId(id);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const closeTab = async (id: number) => {
+    await api.killSession(id).catch(() => {});
+    qc.invalidateQueries({ queryKey: ["sessions"] });
+    if (activeId === id) {
+      const next = tabs.find((t) => t.id !== id);
+      setActiveId(next?.id ?? null);
+    }
+  };
+
+  // Terminal-style keybinds: ⌘T → new shell session, ⌘W → close active session.
+  // Registered globally while the Sessions view is mounted (i.e. the Focus
+  // tab is Sessions); we key off a ref so the handler always sees fresh state.
+  const kbRef = useRef({ spawn, closeTab, activeId });
+  kbRef.current = { spawn, closeTab, activeId: active?.id ?? null };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "t" && !e.shiftKey) {
+        if (e.defaultPrevented) return; // App.tsx handles ⌘T globally
+        e.preventDefault();
+        kbRef.current.spawn("zsh", ["-l"]);
+      } else if (k === "w" && !e.shiftKey) {
+        const id = kbRef.current.activeId;
+        if (id != null) {
+          e.preventDefault();
+          kbRef.current.closeTab(id);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!selectedProject) {
+    return (
+      <div className="h-full flex items-center justify-center text-dim text-[12px] p-4">
+        Select a project to open sessions.
+      </div>
+    );
+  }
+
+  const configuredAgent = (cfg ? agentForProject(cfg, selectedProject) : "claude") ?? "claude";
+
+  return (
+    <div className="h-full flex flex-col bg-bg min-h-0">
+      {/* Session tab bar (outer is relative so the + menu can overflow the scroll area) */}
+      <div className="relative z-30 shrink-0 border-b border-border bg-panel/60">
+      <div className="flex items-center gap-1 px-2 py-1 pr-20 overflow-x-auto overflow-y-hidden">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            className={`group inline-flex items-center gap-1.5 px-2 py-1 rounded-sm shrink-0 text-[11px] transition-colors ${
+              t.id === active?.id
+                ? "bg-panel2 text-text border border-border-strong"
+                : "text-muted hover:text-text hover:bg-panel2/60 border border-transparent"
+            }`}
+            title={t.title || t.cli}
+            onClick={() => setActiveId(t.id)}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${t.running ? "bg-ok" : "bg-dim"}`}
+            />
+            <AgentLogo agent={t.cli} size={13} />
+            <span className="mono">{t.cli}</span>
+            {t.title && <span className="max-w-[26ch] truncate text-faint">{t.title}</span>}
+            <span
+              role="button"
+              tabIndex={-1}
+              className="ml-1 p-0.5 rounded-sm text-faint opacity-0 group-hover:opacity-100 hover:text-danger hover:bg-panel"
+              title="Close session (⌘W)"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeTab(t.id);
+              }}
+            >
+              <X size={10} />
+            </span>
+          </button>
+        ))}
+
+      </div>
+        {/* + New session */}
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 group/new" ref={menuRef}>
+          <button
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
+            disabled={busy}
+            onClick={() => setMenuOpen((o) => !o)}
+            title="New shell session (⌘T)"
+          >
+            <Plus size={12} />
+            New
+            <ChevronDown size={10} className="text-faint" />
+          </button>
+          <div
+            className={`absolute right-0 top-full mt-1 z-20 min-w-[190px] card p-1 shadow-lg shadow-black/40 ${
+              menuOpen ? "block" : "hidden group-hover/new:block"
+            }`}
+          >
+              <button
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                onClick={() => spawn("zsh", ["-l"])}
+              >
+                <TerminalSquare size={13} className="text-faint" />
+                Shell
+                <span className="ml-auto mono text-[10px] text-faint">zsh</span>
+              </button>
+              <button
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                onClick={() => spawn(configuredAgent, [])}
+              >
+                <AgentLogo agent={configuredAgent} size={13} />
+                Agent
+                <span className="ml-auto mono text-[10px] text-faint">{configuredAgent}</span>
+              </button>
+              {configuredAgent !== "claude" && (
+                <button
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                  onClick={() => spawn("claude", [])}
+                >
+                  <AgentLogo agent="claude" size={13} />
+                  Agent
+                  <span className="ml-auto mono text-[10px] text-faint">claude</span>
+                </button>
+              )}
+              {configuredAgent !== "vibe" && (
+                <button
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                  onClick={() => spawn("vibe", [])}
+                >
+                  <AgentLogo agent="vibe" size={13} />
+                  Agent
+                  <span className="ml-auto mono text-[10px] text-faint">vibe</span>
+                </button>
+              )}
+          </div>
+        </div>
+      </div>
+
+      {err && <div className="px-2.5 py-1 text-danger text-[10.5px] border-b border-border">{err}</div>}
+
+      {/* Active terminal */}
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {active ? (
+          <XTermView key={active.id} sessionId={active.id} />
+        ) : (
+          <div className="h-full flex flex-col items-center justify-center gap-2 text-dim text-[12px] p-4 text-center">
+            <span>No sessions in {selectedProject.name} yet.</span>
+            <div className="flex items-center gap-2">
+              <button
+                className="btn-ghost !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1"
+                onClick={() => spawn(configuredAgent, [])}
+              >
+                <AgentLogo agent={configuredAgent} size={12} />
+                Start {configuredAgent}
+              </button>
+              <button
+                className="btn-ghost !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1"
+                onClick={() => spawn("zsh", ["-l"])}
+                title="New shell session (⌘T)"
+              >
+                <TerminalSquare size={12} />
+                Open shell
+              </button>
+              <button
+                className="btn-ghost !py-1 !px-2.5 text-[11px]"
+                onClick={() => setFocusTab("plan")}
+              >
+                Plan…
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

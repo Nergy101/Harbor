@@ -1,5 +1,6 @@
 //! App root — Mission Bench shell: TopStrip + mode switch (Home ⇄ Focus) + palette + settings.
 import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { TopStrip } from "@/shell/TopStrip";
 import { Home } from "@/views/Home";
@@ -7,10 +8,11 @@ import { Focus } from "@/views/Focus";
 import { CommandPalette } from "@/palette/CommandPalette";
 import { Settings } from "@/views/Settings";
 import { useHarbor } from "@/store";
-import type { ProjectInfo } from "@/lib/tauri";
+import { api, type ProjectInfo } from "@/lib/tauri";
 
 export default function App() {
   const { mode, setMode, setProjects } = useHarbor();
+  const qc = useQueryClient();
 
   // Live project updates from the Rust watcher.
   useEffect(() => {
@@ -23,10 +25,26 @@ export default function App() {
   }, [setProjects]);
 
   // Global keyboard: Esc → Home, ⌘⇧N → begin work (opens Plan tab for the
-  // selected project), ⌘, → settings.
+  // selected project), ⌘T → new shell session in the selected project,
+  // ⌘, → settings.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMode("home");
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+        const st = useHarbor.getState();
+        if (st.selectedProject) {
+          e.preventDefault();
+          st.setMode("focus");
+          st.setFocusTab("sessions");
+          api
+            .spawnAgent("zsh", st.selectedProject.path, ["-l"])
+            .then((id) => {
+              st.setFocusSessionId(id);
+              qc.invalidateQueries({ queryKey: ["sessions"] });
+            })
+            .catch(() => {});
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         useHarbor.getState().setSettingsOpen(true);
@@ -42,7 +60,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setMode]);
+  }, [setMode, qc]);
 
   return (
     <div className="h-full w-full flex flex-col bg-bg text-text overflow-hidden">

@@ -37,7 +37,12 @@ struct SessionHandle {
     cwd: String,
     child: Box<dyn Child + Send>,
     master: Box<dyn MasterPty + Send>,
-    status: SessionStatus,
+    /// Taken once at spawn: `MasterPty::take_writer` hands out the writer only
+    /// once, so writing through it must be reused across `write` calls.
+    writer: Box<dyn Write + Send>,
+    /// Shared with the output reader thread so it can flip to Exited when
+    /// the PTY closes (EOF on the master fd means the child is gone).
+    status: Arc<Mutex<SessionStatus>>,
     started_at: i64,
 }
 
@@ -59,7 +64,7 @@ impl Procs {
                 cwd: h.cwd.clone(),
                 pid: h.child.process_id(),
                 started_at: h.started_at,
-                status: h.status,
+                status: *h.status.lock().unwrap(),
             })
             .collect()
     }
@@ -83,27 +88,35 @@ impl Procs {
             .context("openpty")?;
         let child = pair.slave.spawn_command(cmd).context("spawn agent")?;
         let master = pair.master;
+        let writer = master.take_writer().context("take pty writer")?;
 
         let started_at = chrono::Utc::now().timestamp();
 
-        // Stream output → Tauri event `session://output/<id>`
+        // Stream output → Tauri event `session://output/<id>`.
+        // Payload is base64 of the raw bytes: PTY chunks can split UTF-8
+        // multi-byte sequences and escape sequences; xterm.js has its own
+        // incremental UTF-8/parser state and must see the raw bytes.
+        let status = Arc::new(Mutex::new(SessionStatus::Running));
         {
+            use base64::Engine as _;
             let mut reader = master
                 .try_clone_reader()
                 .context("clone pty reader")?;
             let app = app.clone();
+            let status = status.clone();
             std::thread::spawn(move || {
                 let mut buf = [0u8; 8192];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
-                            let text = String::from_utf8_lossy(&buf[..n]).to_string();
-                            let _ = app.emit(&format!("session://output/{id}"), text);
+                            let b64 = base64::engine::general_purpose::STANDARD.encode(&buf[..n]);
+                            let _ = app.emit(&format!("session://output/{id}"), b64);
                         }
                         Err(_) => break,
                     }
                 }
+                *status.lock().unwrap() = SessionStatus::Exited;
                 let _ = app.emit(&format!("session://exit/{id}"), ());
             });
         }
@@ -113,7 +126,8 @@ impl Procs {
             cwd: cwd.to_string(),
             child,
             master,
-            status: SessionStatus::Running,
+            writer,
+            status,
             started_at,
         };
         self.sessions.lock().unwrap().insert(id, handle);
@@ -121,11 +135,10 @@ impl Procs {
     }
 
     pub fn write(&self, id: u64, data: &str) -> Result<()> {
-        let sessions = self.sessions.lock().unwrap();
-        if let Some(h) = sessions.get(&id) {
-            let mut writer = h.master.take_writer().context("no writer")?;
-            writer.write_all(data.as_bytes())?;
-            writer.flush()?;
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(h) = sessions.get_mut(&id) {
+            h.writer.write_all(data.as_bytes())?;
+            h.writer.flush()?;
         }
         Ok(())
     }

@@ -1,10 +1,9 @@
-//! Center tabs for Focus: Plan / Transcript / Terminal / Diff / Board.
+//! Center tabs for Focus: Plan / Sessions / Diff / Board.
 import { useHarbor } from "@/store";
 
 const TABS = [
   { id: "plan", label: "Plan" },
-  { id: "transcript", label: "Transcript" },
-  { id: "terminal", label: "Terminal" },
+  { id: "sessions", label: "Sessions" },
   { id: "diff", label: "Diff" },
   { id: "board", label: "Board" },
 ] as const;

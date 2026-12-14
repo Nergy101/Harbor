@@ -2,11 +2,13 @@
 //! Sections: Bookmarked → Folders (per-root tracker/agent config) → Agents → Board → Stats.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FolderGit2, Folder, GitBranch, Star, Zap, Settings2 } from "lucide-react";
+import { ChevronRight, GitBranch, Star, Zap, Settings2, ArrowRight, Square } from "lucide-react";
 import { api, type ProjectInfo, type RootConfig } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
+import { AgentLogo } from "@/shell/AgentLogo";
+import { agentForProject, agentForRoot } from "@/lib/agents";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
 const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
@@ -16,11 +18,13 @@ const selectCls =
 
 function ProjectRow({
   p,
+  agent,
   bookmarked,
   onToggleBookmark,
   onOpen,
 }: {
   p: ProjectInfo;
+  agent: string;
   bookmarked: boolean;
   onToggleBookmark: () => void;
   onOpen: () => void;
@@ -41,7 +45,7 @@ function ProjectRow({
         className="flex items-center gap-1.5 flex-1 min-w-0 text-left px-1.5 py-1 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
         onClick={onOpen}
       >
-        <FolderGit2 size={12} className="text-faint shrink-0" />
+        <AgentLogo agent={agent} size={13} className="shrink-0" />
         <span className="text-[12px] text-text2 truncate">{p.name}</span>
         {p.dirty && <span className="w-1.5 h-1.5 rounded-full bg-warn shrink-0" />}
         <span className="mono text-[10px] text-faint truncate flex items-center gap-1 ml-auto">
@@ -54,7 +58,8 @@ function ProjectRow({
 }
 
 export function Home() {
-  const { setProjects, selectProject, bookmarks, setBookmarks } = useHarbor();
+  const { setProjects, selectProject, bookmarks, setBookmarks, setFocusTab, setFocusSessionId, setMode } =
+    useHarbor();
   const qc = useQueryClient();
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [expandedList, setExpandedList] = useState<Record<string, boolean>>({});
@@ -166,6 +171,7 @@ export function Home() {
                 <ProjectRow
                   key={p.path}
                   p={p}
+                  agent={agentForProject(cfg, p)}
                   bookmarked
                   onToggleBookmark={() => onToggleBookmark(p.path)}
                   onOpen={() => selectProject(p)}
@@ -207,7 +213,7 @@ export function Home() {
                           size={12}
                           className={`text-faint transition-transform ${open ? "rotate-90" : ""}`}
                         />
-                        <Folder size={12} className="text-accent shrink-0" />
+                        <AgentLogo agent={agentForRoot(cfg, abs)} size={14} className="shrink-0" />
                         <span className="mono text-[12px] text-text2 truncate">{key}</span>
                         <span className="text-faint text-[10.5px]">
                           {list.length} {list.length === 1 ? "project" : "projects"}
@@ -232,24 +238,24 @@ export function Home() {
                             </option>
                           ))}
                         </select>
-                        <span className="text-[10px] uppercase tracking-wide text-faint hidden min-[700px]:inline">
-                          agent
+                        <span className="inline-flex items-center gap-1.5">
+                          <AgentLogo agent={config?.agent} size={14} />
+                          <select
+                            className={selectCls}
+                            value={config?.agent ?? ""}
+                            title="Planning agent for this folder"
+                            onChange={(e) =>
+                              updateRoot(key, config?.tracker ?? null, e.target.value || null)
+                            }
+                          >
+                            <option value="">no agent</option>
+                            {AGENTS.map((a) => (
+                              <option key={a} value={a}>
+                                {a}
+                              </option>
+                            ))}
+                          </select>
                         </span>
-                        <select
-                          className={selectCls}
-                          value={config?.agent ?? ""}
-                          title="Planning agent for this folder"
-                          onChange={(e) =>
-                            updateRoot(key, config?.tracker ?? null, e.target.value || null)
-                          }
-                        >
-                          <option value="">no agent</option>
-                          {AGENTS.map((a) => (
-                            <option key={a} value={a}>
-                              {a}
-                            </option>
-                          ))}
-                        </select>
                       </span>
                     </div>
                     {open && (
@@ -262,6 +268,7 @@ export function Home() {
                               <ProjectRow
                                 key={p.path}
                                 p={p}
+                                agent={agentForProject(cfg, p)}
                                 bookmarked={bookmarks.includes(p.path)}
                                 onToggleBookmark={() => onToggleBookmark(p.path)}
                                 onOpen={() => selectProject(p)}
@@ -298,13 +305,56 @@ export function Home() {
             <p className="text-dim text-[12px]">No running agents.</p>
           ) : (
             <ul className="space-y-1">
-              {(sessions ?? []).map((s) => (
-                <li key={s.id} className="flex items-center gap-2 text-[12px] text-muted">
-                  <span className={`w-1.5 h-1.5 rounded-full ${s.status === "running" ? "bg-ok" : "bg-dim"}`} />
-                  <span className="mono text-[11px]">{s.cli}</span>
-                  <span className="text-faint truncate">{s.cwd}</span>
-                </li>
-              ))}
+              {(sessions ?? []).map((s) => {
+                // A session can live in a project dir or one of its worktrees.
+                const project =
+                  projects.find((p) => p.path === s.cwd) ??
+                  projects.find((p) => s.cwd === p.path || s.cwd.startsWith(`${p.path}/`));
+                return (
+                  <li key={s.id} className="flex items-center gap-2 text-[12px] text-muted group">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        s.status === "running" ? "bg-ok" : "bg-dim"
+                      }`}
+                    />
+                    <AgentLogo agent={s.cli} size={13} className="shrink-0" />
+                    <span className="mono text-[11px] shrink-0">{s.cli}</span>
+                    <span className="text-faint truncate min-w-0">
+                      {project?.name ?? s.cwd}
+                    </span>
+                    <span className="ml-auto flex items-center gap-1 shrink-0">
+                      {project && (
+                        <button
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10.5px] text-muted hover:text-accent hover:bg-panel2 transition-colors"
+                          title="Go into this session's transcript"
+                          onClick={() => {
+                            selectProject(project);
+                            setFocusSessionId(s.id);
+                            setFocusTab("sessions");
+                            setMode("focus");
+                          }}
+                        >
+                          <ArrowRight size={11} />
+                          Go into
+                        </button>
+                      )}
+                      {s.status === "running" && (
+                        <button
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10.5px] text-faint hover:text-danger hover:bg-panel2 transition-colors"
+                          title="Stop this session"
+                          onClick={() => {
+                            api.killSession(s.id).catch(() => {});
+                            qc.invalidateQueries({ queryKey: ["sessions"] });
+                          }}
+                        >
+                          <Square size={10} />
+                          Stop
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </BentoCard>
