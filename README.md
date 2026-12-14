@@ -1,0 +1,370 @@
+---
+title: Harbor
+description: Local-first desktop app unifying your coding swarm — folders, projects, worktrees, sessions, git state and agents in one place
+tags: [readme, overview, tauri, desktop]
+---
+
+<div align="center">
+  <h1>⚓ Harbor</h1>
+  <em>A local-first desktop app that unifies your coding swarm — every folder, repo, worktree, session and agent CLI in one place.</em>
+  <br /><br />
+
+  [![Build](https://github.com/Nergy101/Harbor/actions/workflows/build.yml/badge.svg)](https://github.com/Nergy101/Harbor/actions/workflows/build.yml)
+  [![Latest Release](https://img.shields.io/github/v/release/Nergy101/Harbor)](https://github.com/Nergy101/Harbor/releases/latest)
+  ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)
+</div>
+
+---
+
+Harbor is a **Tauri 2 desktop app** (React + TypeScript frontend, Rust backend) for people who
+juggle many repositories and many AI coding agents at once. Point it at workspace folders
+(`~/code`, `~/repos`, …); it finds the git projects inside them, keeps track of branches, dirty
+state, worktrees and sessions, and gives you one keyboard-driven place to plan work, run agents
+and clean up.
+
+It runs on **macOS, Windows and Linux** — x86_64 and aarch64.
+
+---
+
+## Table of contents
+
+- [Download & install](#-download--install)
+- [Features](#-features)
+- [How it works](#-how-it-works)
+- [Configuration](#%EF%B8%8F-configuration)
+- [Building from source](#%EF%B8%8F-building-from-source)
+- [Make targets](#-make-targets)
+- [Releasing](#-releasing)
+- [Repository layout](#-repository-layout)
+- [License](#-license)
+
+---
+
+## ⬇️ Download & install
+
+Grab the latest build for your platform from the [Releases page](https://github.com/Nergy101/Harbor/releases/latest):
+
+| Platform | Architectures | Files |
+| -------- | ------------- | ----- |
+| macOS | Apple Silicon (`aarch64`), Intel (`x86_64`) | `harbor-*-macos-aarch64.dmg`, `harbor-*-macos-x86_64.dmg` (also `.app.zip`) |
+| Windows | `x86_64`, ARM64 (`aarch64`) | `harbor-*-windows-*-setup.exe` (NSIS), `harbor-*-windows-*.msi` |
+| Linux | `x86_64`, `aarch64` | `harbor-*-linux-*.AppImage`, `harbor-*-linux-*.deb` |
+
+> **macOS note:** Releases are not signed with an Apple Developer certificate. If macOS says
+> *"Harbor.app is damaged and can't be opened"*, open **System Settings → Privacy & Security**,
+> scroll to the Harbor entry, and click **Open Anyway**. (Or run
+> `xattr -dr com.apple.quarantine /Applications/Harbor.app`.)
+
+> **Linux AppImage:** `chmod +x harbor-*.AppImage && ./harbor-*.AppImage`
+
+### First run
+
+On first launch Harbor creates `~/.harbor/config.toml` (with sensible default roots `~/repos` and
+`~/code`) and `~/.harbor/harbor.db` (SQLite cache + session history). Open **Settings** (`⌘,` /
+`Ctrl+,`) to add, remove or edit your workspace folders.
+
+### Agent CLIs
+
+Harbor doesn't bundle agents — it launches the CLIs you already have on your `PATH`:
+[`claude`](https://claude.com/claude-code), [`vibe`](https://github.com/mistralai/vibe) and any
+other coding agent CLI (`codex`, `gemini`, `opencode`, …), plus plain shells (`zsh`, `bash`).
+Each workspace folder picks its own agent; each agent has a configurable default permission mode
+(e.g. **vibe → `smart-approve`** out of the box) in **Settings → Agent modes**.
+
+Ticket trackers use existing CLIs where possible: **GitHub** via `gh`, **Azure DevOps** via
+`az boards` (PAT), **Linear** via an API key in `[trackers.linear] api_key` (or `LINEAR_API_KEY`).
+
+---
+
+## ✨ Features
+
+- **Home** — bento overview: bookmarked projects & folders, folder chips (one-click shell in a
+  folder root, star to bookmark), per-folder tracker/agent config, running agents (compact rows,
+  click to jump in), **Overview** stat tiles, **Needs attention** (dirty/ahead/behind repos grouped
+  per folder, with *Let agent clean up*), **Recent activity** (reopen/fork past agent sessions),
+  **Stacks** donut, **Quick actions** (pinned commands) and **Worktrees** (stale worktrees older
+  than 2 weeks / 1 week / all, per folder, with *Ask agent which to remove*).
+- **Focus** — three-pane workbench: a collapsible **Navigator** (roots → projects → worktrees,
+  with a *Current* card showing where you are), center **Plan / Sessions / Diff / Board** tabs and
+  a right **Context panel** (git branch, fetch/pull/push/PR, commit, worktrees, sessions, last
+  commit).
+- **Plan** — start work from a ticket number (Linear / Azure DevOps / GitHub) or a free-text
+  prompt; spawns the folder's configured agent in a worktree for tickets, with a live ticket
+  preview.
+- **Sessions** — interactive terminals (xterm) for shells and agent CLIs, one tab bar per
+  folder/project, `⌘T`/`⌘W`/`⌘1–9`, history with **Reopen / Fork**, attention dots + system
+  notifications when an agent goes quiet, root-level sessions scoped to folder roots.
+- **Diff** — working-tree changes with per-file diffs.
+- **Worktrees** — create/list/remove, and dangling ones are found across all projects.
+- **Command palette** (`⌘K`) — fuzzy search over actions, projects, sessions, worktrees, board
+  cards and project actions; **`?`** shows the keyboard cheatsheet.
+- **Themes** — dark *Graphite* (default) and light *Paper*, applied to the UI and terminals.
+- **Optional swrm (swarmboard) integration** — off by default; when enabled shows kanban boards.
+
+---
+
+## 🧭 How it works
+
+- **Folders are roots.** Each configured root (e.g. `~/code`) is scanned for git repos (any child
+  directory with `.git`). The most specific project path owns a session's cwd, so a session in a
+  worktree belongs to its project, while sessions in the root itself (like the worktree-cleanup
+  agent) belong to the folder root.
+- **Config is a file.** `~/.harbor/config.toml` is the single source of truth — hand-editable and
+  editable in Settings (also raw in the Settings editor).
+- **Sessions are PTYs.** Harbor uses `portable-pty`, streams output as base64 Tauri events and
+  keeps each xterm mounted (hidden) so scrollback survives tab switches. Stopped/exited sessions
+  close their tab.
+- **Everything local.** Git commands are `git`; data lives in `~/.harbor/harbor.db`.
+
+---
+
+## ⚙️ Configuration
+
+`~/.harbor/config.toml`:
+
+```toml
+[roots."~/code"]
+tracker = "linear"          # "linear" | "azure-devops" | "github" | omitted
+agent = "vibe"              # agent CLI launched for this folder (claude, vibe, …)
+team = "NER"                # ticket prefix / team for the tracker
+args = "--model opus"       # optional extra CLI args for the agent
+
+[roots."~/repos"]
+tracker = "azure-devops"
+agent = "claude"
+
+[agent_modes]
+vibe = "smart-approve"      # default passed to every vibe session (--approval-policy)
+claude = "acceptEdits"      # --permission-mode (default = no flag)
+
+[integrations]
+swrm = false                # optional swarmboard kanban integration
+
+[trackers.linear]
+api_key = ""                # Linear personal API key (else LINEAR_API_KEY)
+```
+
+Per-agent mode choices offered in **Settings → Agent modes**:
+
+| Agent | Modes (stored value) | CLI flag |
+| ----- | ------------------- | -------- |
+| `vibe` | default, `ask`, `accept-edits`, `smart-approve` *(built-in default)*, `auto-approve` | `--approval-policy <mode>` |
+| `claude` | default, `acceptEdits`, `plan`, `auto`, `bypassPermissions`, `dontAsk`, `manual` | `--permission-mode <mode>` |
+| `codex` | default, `on-request`, `never`, `full-auto`, `bypass` | `--ask-for-approval`, `--full-auto`, `--dangerously-bypass-approvals-and-sandbox` |
+| `gemini` | default, `auto_edit`, `yolo`, `plan` | `--approval-mode <mode>` |
+| `opencode` | default, `auto` | `--auto` |
+
+Modes apply to every session Harbor starts for that agent (spawn, resume, plan, agent tasks),
+unless a folder's `args` already sets the same flag. The raw config is also editable as TOML in
+Settings.
+
+---
+
+## 🛠️ Building from source
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org/) (LTS, 20+ recommended) + npm
+- [Rust](https://www.rust-lang.org/) (latest stable)
+- [Tauri v2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS
+  - macOS: Xcode command line tools
+  - Windows: Microsoft C++ Build Tools + WebView2 (Windows 11 has it)
+  - Linux: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libssl-dev`
+
+### Quick start
+
+```bash
+make doctor        # check node, npm, rustc, cargo, tauri-cli
+make deps          # npm ci
+make dev           # run the app with hot reload (Vite on :1420, Tauri window)
+make check         # everything CI checks: tsc + vite build, cargo fmt, clippy, cargo test
+make app           # production Tauri build + installer for the current OS
+```
+
+Without `make` (e.g. on Windows without git-bash):
+
+```bash
+npm ci
+npm run tauri dev          # development
+npm run build              # tsc --noEmit && vite build
+npx tauri build            # production installer for the current OS
+```
+
+The `npm run build` step is also Tauri's `beforeBuildCommand`; standalone it only builds the
+frontend into `dist/`.
+
+### After changing Rust code
+
+```bash
+make fmt           # cargo fmt
+make lint          # cargo clippy -- -D warnings
+make test          # cargo test (in src-tauri/)
+```
+
+---
+
+## 📋 Make targets
+
+Run `make` or `make help` to list them. Highlights:
+
+| Target | What it does |
+| ------ | ------------ |
+| `make doctor` | Check the local toolchain (node, npm, rustc, cargo, tauri-cli) |
+| `make deps` | `npm ci` |
+| `make dev` | Run the app with hot reload (Tauri window + Vite on :1420) |
+| `make dev-web` | Run only the frontend in a browser (no Tauri shell) |
+| `make typecheck` | `tsc --noEmit` |
+| `make build` | Type-check + build the frontend to `dist/` |
+| `make lint` | `cargo clippy -- -D warnings` |
+| `make fmt` / `make fmt-check` | Format Rust / check formatting without writing |
+| `make test` | `cargo test` |
+| `make check` | Everything CI checks: frontend build, fmt, clippy, Rust tests |
+| `make fix` | `cargo fmt` + `cargo clippy --fix` |
+| `make app` | Production Tauri build + installers for the current OS |
+| `make artifacts` | List built installers under `src-tauri/target/*/release/bundle` |
+| `make clean` / `make distclean` | Remove build output / also `node_modules` |
+| `make version` | Print the current version |
+| `make release VERSION=0.2.0` | Run the release script for `0.2.0` |
+| `make release-bump BUMP=minor` | Release the next patch/minor/major automatically |
+| `make release-dry VERSION=0.2.0` | Preview a release without changing anything |
+| `make release-tags` | List released tags (newest first) |
+| `make release-notes` | Commits since the last release tag |
+
+---
+
+## 🚀 Releasing
+
+There is **one release pipeline** and **one release script**. Harbor is a single desktop app, so a
+release is one `v*` tag and one GitHub Release holding installers for every platform.
+
+### The release script — `scripts/release.sh`
+
+```bash
+./scripts/release.sh 0.2.0            # explicit version
+./scripts/release.sh --bump patch     # 0.1.0 → 0.1.1
+./scripts/release.sh --bump minor     # 0.1.0 → 0.2.0
+./scripts/release.sh --bump major     # 0.1.0 → 1.0.0
+./scripts/release.sh 0.2.0 --dry-run  # show what would happen, change nothing
+./scripts/release.sh 0.2.0 --no-push  # commit + tag locally, don't push
+./scripts/release.sh --help
+```
+
+It is the single coherent "bump, tag, publish" command. In order, it:
+
+1. Validates the version is semver (`x.y.z`, optional `-prerelease` / `+build`) and **newer** than
+   the current version in `package.json` (override with `--allow-downgrade`).
+2. Refuses to run on a dirty tree, warns (and asks) on a non-main branch, and refuses if the tag
+   already exists locally or on `origin`.
+3. Runs the pre-release checks (`npm run build`, `cargo clippy -- -D warnings`, `cargo test`) —
+   skip with `--skip-checks`.
+4. Bumps **every manifest** that carries the version:
+   `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+   `src-tauri/Cargo.lock`.
+5. Commits `🔖 chore(release): vX.Y.Z`, creates the annotated tag `vX.Y.Z`.
+6. Pushes the branch and the tag to `origin` → triggers
+   [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
+Options: `--bump <patch|minor|major>`, `--dry-run`, `--no-push`, `--allow-branch`,
+`--allow-downgrade`, `--skip-checks`, `-h/--help`. Run it via `make release VERSION=x.y.z`,
+`make release-bump BUMP=minor` or `make release-dry VERSION=x.y.z`.
+
+### The release workflow — `.github/workflows/release.yml`
+
+On a `v*` tag (or `workflow_dispatch` with a `version` input, which publishes without tagging):
+
+1. **version** — reads the version from the tag (or input); semver pre-release suffixes
+   (`1.0.0-rc.1`) are published as a GitHub *pre-release*.
+2. **desktop** — builds the Tauri bundle on a six-entry matrix:
+
+   | Runner | Rust target | Artifact name |
+   | ------ | ----------- | ------------- |
+   | `macos-latest` (arm64) | `aarch64-apple-darwin` | `aarch64-darwin` |
+   | `macos-15-intel` | `x86_64-apple-darwin` | `x86_64-darwin` |
+   | `windows-latest` | `x86_64-pc-windows-msvc` | `x86_64-windows` |
+   | `windows-11-arm` | `aarch64-pc-windows-msvc` | `aarch64-windows` |
+   | `ubuntu-22.04` | `x86_64-unknown-linux-gnu` | `x86_64-linux` |
+   | `ubuntu-22.04-arm` | `aarch64-unknown-linux-gnu` | `aarch64-linux` |
+
+   Each job sets the version from the tag in the manifests before building (no dependency on a
+   committed bump) and uploads its installers as `harbor-<version>-<artifact>`.
+3. **release** — downloads every artifact, renames files to the clean public scheme
+   (`harbor-<version>-<os>-<arch>.<ext>`, plus a `.app.zip` for macOS), checks that every platform
+   produced its primary installer, and creates one GitHub Release with all files.
+
+Resulting release assets for version `0.2.0`:
+
+```
+harbor-0.2.0-macos-aarch64.dmg        harbor-0.2.0-macos-aarch64.app.zip
+harbor-0.2.0-macos-x86_64.dmg         harbor-0.2.0-macos-x86_64.app.zip
+harbor-0.2.0-windows-x86_64-setup.exe  harbor-0.2.0-windows-x86_64.msi
+harbor-0.2.0-windows-aarch64-setup.exe harbor-0.2.0-windows-aarch64.msi
+harbor-0.2.0-linux-x86_64.AppImage    harbor-0.2.0-linux-x86_64.deb
+harbor-0.2.0-linux-aarch64.AppImage   harbor-0.2.0-linux-aarch64.deb
+```
+
+### The CI workflow — `.github/workflows/build.yml`
+
+Runs on every push to `main`, every pull request and `workflow_dispatch`:
+
+- **frontend** — `npm ci`, then `npm run build` (TypeScript type-check + Vite build).
+- **rust** — `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, on Linux with the
+  Tauri system dependencies.
+- **build** — aggregate job that fails if any of the above failed; require this check in branch
+  protection.
+
+Locally, `make check` runs the same set.
+
+### Typical release flow
+
+```bash
+make check                           # make sure main is green
+make release-dry VERSION=0.2.0       # see what will happen
+make release VERSION=0.2.0           # bump → commit → tag v0.2.0 → push
+# watch the Release workflow on GitHub Actions; installers land on the Releases page
+```
+
+Or `make release-bump BUMP=patch` to cut the next patch release in one step.
+
+---
+
+## 📁 Repository layout
+
+```
+Harbor/
+├── src/                        # React + TypeScript frontend
+│   ├── App.tsx                 # shell, global keybinds
+│   ├── main.tsx                # entry, theme applied before first paint
+│   ├── index.css               # tailwind + component classes
+│   ├── theme/graphite.css      # dark (Graphite) + light (Paper) CSS variables
+│   ├── store/index.ts          # zustand store (selection, toasts, focus session, …)
+│   ├── lib/                    # tauri command bridge, agent helpers
+│   ├── palette/                # ⌘K command palette
+│   ├── shell/                  # TopStrip, Navigator, Tabs, ContextPanel, BentoCard,
+│   │                           # XTermView, AgentLogo, Toasts, Cheatsheet, …
+│   └── views/                  # Home, HomeOverview, HomeQuickActions, HomeWorktrees,
+│                               # Focus, Plan, Sessions, Diff, Board, Settings
+├── src-tauri/                  # Tauri 2 (Rust) backend
+│   ├── src/lib.rs              # Tauri commands (scan, sessions, git, agent tasks, …)
+│   ├── src/config.rs           # ~/.harbor/config.toml model + agent modes
+│   ├── src/git.rs              # git operations + stack detection
+│   ├── src/indexer.rs          # workspace scan + root watcher
+│   ├── src/procs.rs            # PTY session management
+│   ├── src/db.rs               # SQLite cache + kv (history, bookmarks, presets)
+│   ├── src/begin_work.rs       # ticket → worktree → context bundle
+│   ├── src/adapters/           # board (swrm), tracker, vcs, worktree adapters
+│   ├── icons/                  # app icon (anchor) — generated with `npx tauri icon`
+│   └── tauri.conf.json         # app identifier, window, bundle config
+├── scripts/
+│   └── release.sh              # the release & version-tagging script
+├── .github/workflows/
+│   ├── build.yml               # code checks + tests (CI)
+│   └── release.yml             # v* tag → builds 6 targets → GitHub Release
+├── Makefile                    # developer task runner (`make help`)
+└── README.md
+```
+
+---
+
+## 📄 License
+
+No license file yet — all rights reserved by the author until one is added.
