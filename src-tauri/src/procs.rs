@@ -51,6 +51,15 @@ struct SessionHandle {
 
 impl Procs {
     pub fn new() -> Self {
+        // Session ids must be unique across app restarts: the UI remembers
+        // sessions (tab bar persistence) and an id that repeats would attach a
+        // remembered tab to whatever new session got that id in another folder.
+        // Seed the counter from the current time in milliseconds.
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(1_000_000);
+        NEXT_ID.fetch_max(now_ms, Ordering::SeqCst);
         Procs {
             sessions: Mutex::new(HashMap::new()),
         }

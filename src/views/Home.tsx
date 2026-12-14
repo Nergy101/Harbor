@@ -8,7 +8,13 @@ import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { agentForProject, agentForRoot, isAgentCli, isRunningAgent } from "@/lib/agents";
+import {
+  agentForProject,
+  agentForRoot,
+  isAgentCli,
+  isRunningAgent,
+  sessionBelongsTo,
+} from "@/lib/agents";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
 const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
@@ -417,10 +423,11 @@ export function Home() {
           ) : (
             <ul className="space-y-1">
               {(sessions ?? []).filter(isRunningAgent).map((s) => {
-                // A session can live in a project dir or one of its worktrees.
+                // A session can live in a project dir or one of its worktrees;
+                // the most specific (longest) project path owns it.
+                const allPaths = projects.map((p) => p.path);
                 const project =
-                  projects.find((p) => p.path === s.cwd) ??
-                  projects.find((p) => s.cwd === p.path || s.cwd.startsWith(`${p.path}/`));
+                  projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
                 return (
                   <li key={s.id} className="flex items-center gap-2 text-[12px] text-muted group">
                     <span

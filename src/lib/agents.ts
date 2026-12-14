@@ -67,3 +67,35 @@ export function agentForProject(
 ): string {
   return agentForRoot(cfg, project.root);
 }
+
+/**
+ * Does a session (by its cwd) belong to the project at `projectPath`?
+ *
+ * Exact path matches always belong. A session in a subdirectory (a worktree,
+ * or a nested folder) belongs only to the project with the *longest* matching
+ * path prefix, so a session opened in `A` never shows up under a nested
+ * project `A/sub`, and vice versa.
+ */
+export function sessionBelongsTo(
+  sessionCwd: string,
+  projectPath: string,
+  allProjectPaths: string[],
+): boolean {
+  if (sessionCwd === projectPath) return true;
+  if (!sessionCwd.startsWith(`${projectPath}/`)) return false;
+  // A more specific project path owns this session.
+  const owner = allProjectPaths
+    .filter((p) => sessionCwd === p || sessionCwd.startsWith(`${p}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  return owner === projectPath;
+}
+
+/** Filter sessions to the ones owned by the given project. */
+export function sessionsForProject<T extends { cwd: string }>(
+  sessions: T[] | undefined,
+  projectPath: string | null | undefined,
+  allProjectPaths: string[],
+): T[] {
+  if (!projectPath) return [];
+  return (sessions ?? []).filter((s) => sessionBelongsTo(s.cwd, projectPath, allProjectPaths));
+}

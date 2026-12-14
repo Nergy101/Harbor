@@ -9,7 +9,7 @@ import { ChevronDown, Plus, Square, TerminalSquare, X } from "lucide-react";
 import { api, type AgentSession, type SavedSession } from "@/lib/tauri";
 import { XTermView } from "@/shell/XTermView";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { agentForProject } from "@/lib/agents";
+import { agentForProject, sessionsForProject } from "@/lib/agents";
 import { useHarbor } from "@/store";
 
 interface SessionTab {
@@ -21,6 +21,7 @@ interface SessionTab {
 
 export function Sessions() {
   const {
+    projects,
     selectedProject,
     planSessions,
     setFocusTab,
@@ -64,9 +65,12 @@ export function Sessions() {
   // persist. This keeps the tab bar across restarts (restarted sessions show
   // as exited/dimmed, their ids stay stable within one app run).
   useEffect(() => {
-    if (!allSessions) return;
+    // Wait until the persisted list has been loaded, otherwise the first merge
+    // would start from an empty map and overwrite the DB (losing remembered
+    // sessions from previous runs).
+    if (!allSessions || persisted === undefined) return;
     const byId = new Map<number, SavedSession>();
-    for (const s of savedSessions) byId.set(s.id, s);
+    for (const s of savedSessions.length > 0 ? savedSessions : persisted) byId.set(s.id, s);
     let changed = false;
     for (const s of allSessions) {
       const prev = byId.get(s.id);
@@ -79,6 +83,11 @@ export function Sessions() {
           started_at: s.started_at,
         });
         changed = true;
+      } else if (prev.cwd !== s.cwd) {
+        // Same id but a different directory: a stale remembered record from an
+        // older run (ids used to restart at 1). The live session wins.
+        byId.set(s.id, { id: s.id, cli: s.cli, cwd: s.cwd, goal: s.goal, started_at: s.started_at });
+        changed = true;
       } else if (prev.goal !== s.goal || prev.cli !== s.cli) {
         byId.set(s.id, { ...prev, goal: s.goal, cli: s.cli });
         changed = true;
@@ -90,17 +99,18 @@ export function Sessions() {
       api.setSavedSessions(next).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSessions]);
+  }, [allSessions, persisted]);
 
-  // Sessions living in this project (root dir or a worktree beneath it).
-  // Includes remembered sessions that are no longer live (exited/restarted).
+  // Sessions living in this project — exact cwd match, or a worktree/subdir
+  // that no more specific project owns. Remembered (exited) sessions are
+  // included so the tab bar survives restarts.
+  const allPaths = useMemo(() => projects.map((p) => p.path), [projects]);
   const projectSessions: AgentSession[] = useMemo(() => {
     if (!cwd) return [];
-    const inProject = (p: string) => p === cwd || p.startsWith(`${cwd}/`);
-    const live = (allSessions ?? []).filter((s) => inProject(s.cwd));
+    const live = sessionsForProject(allSessions, cwd, allPaths);
     const liveIds = new Set(live.map((s) => s.id));
-    const remembered: AgentSession[] = savedSessions
-      .filter((s) => inProject(s.cwd) && !liveIds.has(s.id))
+    const remembered: AgentSession[] = sessionsForProject(savedSessions, cwd, allPaths)
+      .filter((s) => !liveIds.has(s.id))
       .map((s) => ({
         id: s.id,
         cli: s.cli,
@@ -111,13 +121,13 @@ export function Sessions() {
         goal: s.goal,
       }));
     return [...live, ...remembered];
-  }, [allSessions, cwd, savedSessions]);
+  }, [allSessions, cwd, allPaths, savedSessions]);
 
   // Plan metadata (title) by session id for this project.
   const planBySession = useMemo(() => {
     const m = new Map<number, string>();
     for (const ps of Object.values(planSessions)) {
-      if (cwd && (ps.cwd === cwd || ps.cwd.startsWith(`${cwd}/`))) m.set(ps.sessionId, ps.title);
+      if (cwd && sessionsForProject([ps], cwd, allPaths).length > 0) m.set(ps.sessionId, ps.title);
     }
     return m;
   }, [planSessions, cwd]);
@@ -136,7 +146,7 @@ export function Sessions() {
     }
     // Remembered plan sessions that already exited (not in the live list).
     for (const ps of Object.values(planSessions)) {
-      if (cwd && (ps.cwd === cwd || ps.cwd.startsWith(`${cwd}/`)) && !seen.has(ps.sessionId)) {
+      if (cwd && sessionsForProject([ps], cwd, allPaths).length > 0 && !seen.has(ps.sessionId)) {
         seen.add(ps.sessionId);
         out.push({
           id: ps.sessionId,
