@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { FolderPlus, Moon, Sun, X } from "lucide-react";
 import { api } from "@/lib/tauri";
 import { AgentLogo } from "@/shell/AgentLogo";
+import { UpdatesPanel } from "@/views/UpdatesPanel";
 import { useHarbor } from "@/store";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
@@ -81,6 +82,9 @@ export function Settings() {
             Close
           </button>
         </div>
+
+        {/* Updates — check for a newer Harbor release and install it in place */}
+        <UpdatesPanel active={settingsOpen} />
 
         {/* Appearance — dark (default) / light */}
         <div className="px-4 py-3 border-b border-border shrink-0">

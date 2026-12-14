@@ -1,8 +1,10 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "harbor-default",
-  "description": "Default capabilities for the Harbor main window — all commands are local/loopback scoped.",
-  "windows": ["main"],
+  "description": "Default capabilities for the Harbor main window \u2014 all commands are local/loopback scoped.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "core:event:default",
@@ -11,6 +13,8 @@
     "shell:allow-open",
     "dialog:default",
     "dialog:allow-open",
-    "notification:default"
+    "notification:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

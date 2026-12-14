@@ -46,7 +46,7 @@ Grab the latest build for your platform from the [Releases page](https://github.
 
 | Platform | Architectures | Files |
 | -------- | ------------- | ----- |
-| macOS | Apple Silicon (`aarch64`), Intel (`x86_64`) | `harbor-*-macos-aarch64.dmg`, `harbor-*-macos-x86_64.dmg` (also `.app.zip`) |
+| macOS | Apple Silicon (`aarch64`), Intel (`x86_64`) | `harbor-*-macos-aarch64.dmg`, `harbor-*-macos-x86_64.dmg` (updater bundle: `harbor-*-macos-*.app.tar.gz`) |
 | Windows | `x86_64`, ARM64 (`aarch64`) | `harbor-*-windows-*-setup.exe` (NSIS), `harbor-*-windows-*.msi` |
 | Linux | `x86_64`, `aarch64` | `harbor-*-linux-*.AppImage`, `harbor-*-linux-*.deb` |
 
@@ -99,6 +99,10 @@ Ticket trackers use existing CLIs where possible: **GitHub** via `gh`, **Azure D
 - **Command palette** (`⌘K`) — fuzzy search over actions, projects, sessions, worktrees, board
   cards and project actions; **`?`** shows the keyboard cheatsheet.
 - **Themes** — dark *Graphite* (default) and light *Paper*, applied to the UI and terminals.
+- **In-app updates** — Settings → Updates shows the current version, checks the GitHub release
+  feed automatically when opened (*Check for updates*), reports *Up to date* or *New version
+  available* with release notes, and downloads + installs the signed update in place with a
+  progress bar and a *Restart now* button.
 - **Optional swrm (swarmboard) integration** — off by default; when enabled shows kanban boards.
 
 ---
@@ -227,6 +231,7 @@ Run `make` or `make help` to list them. Highlights:
 | `make release VERSION=0.2.0` | Run the release script for `0.2.0` |
 | `make release-bump BUMP=minor` | Release the next patch/minor/major automatically |
 | `make release-dry VERSION=0.2.0` | Preview a release without changing anything |
+| `make release-secrets` | Upload the updater signing key (`~/.tauri/harbor.key`) to GitHub Actions secrets |
 | `make release-tags` | List released tags (newest first) |
 | `make release-notes` | Commits since the last release tag |
 
@@ -288,19 +293,53 @@ On a `v*` tag (or `workflow_dispatch` with a `version` input, which publishes wi
    Each job sets the version from the tag in the manifests before building (no dependency on a
    committed bump) and uploads its installers as `harbor-<version>-<artifact>`.
 3. **release** — downloads every artifact, renames files to the clean public scheme
-   (`harbor-<version>-<os>-<arch>.<ext>`, plus a `.app.zip` for macOS), checks that every platform
-   produced its primary installer, and creates one GitHub Release with all files.
+   (`harbor-<version>-<os>-<arch>.<ext>`), checks that every platform produced its installers
+   **and** its signed updater bundle, and creates one GitHub Release with all files.
+4. **updater feed** — from the signatures Tauri wrote (`.sig`) it generates `latest.json` (one
+   entry per platform: `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `windows-aarch64`,
+   `linux-x86_64`, `linux-aarch64`) and uploads it to the stable pre-release `updater`
+   (`releases/download/updater/latest.json`), which is the endpoint the app's updater polls.
 
 Resulting release assets for version `0.2.0`:
 
 ```
-harbor-0.2.0-macos-aarch64.dmg        harbor-0.2.0-macos-aarch64.app.zip
-harbor-0.2.0-macos-x86_64.dmg         harbor-0.2.0-macos-x86_64.app.zip
-harbor-0.2.0-windows-x86_64-setup.exe  harbor-0.2.0-windows-x86_64.msi
-harbor-0.2.0-windows-aarch64-setup.exe harbor-0.2.0-windows-aarch64.msi
-harbor-0.2.0-linux-x86_64.AppImage    harbor-0.2.0-linux-x86_64.deb
-harbor-0.2.0-linux-aarch64.AppImage   harbor-0.2.0-linux-aarch64.deb
+harbor-0.2.0-macos-aarch64.dmg              harbor-0.2.0-macos-aarch64.app.tar.gz
+harbor-0.2.0-macos-x86_64.dmg               harbor-0.2.0-macos-x86_64.app.tar.gz
+harbor-0.2.0-windows-x86_64-setup.exe       harbor-0.2.0-windows-x86_64.msi
+harbor-0.2.0-windows-aarch64-setup.exe      harbor-0.2.0-windows-aarch64.msi
+harbor-0.2.0-linux-x86_64.AppImage          harbor-0.2.0-linux-x86_64.deb
+harbor-0.2.0-linux-aarch64.AppImage         harbor-0.2.0-linux-aarch64.deb
 ```
+
+### Updater signing keys
+
+In-app updates are signed with a [Tauri minisign key](https://v2.tauri.app/plugin/updater/). The
+key pair lives in `~/.tauri/` (generated with `npx tauri signer generate -w ~/.tauri/harbor.key`):
+
+| File | What it is |
+| ---- | ---------- |
+| `~/.tauri/harbor.key` | private key — goes to GitHub secret `TAURI_SIGNING_PRIVATE_KEY` |
+| `~/.tauri/harbor.key.password` | its password — goes to `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` |
+| `~/.tauri/harbor.key.pub` | public key — committed in `src-tauri/tauri.conf.json` → `plugins.updater.pubkey` |
+
+Upload the secrets once (requires the repo on GitHub and `gh` logged in):
+
+```bash
+make release-secrets
+# or:
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/harbor.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/harbor.key.password
+```
+
+Each release build signs its updater artifacts (`bundle.createUpdaterArtifacts: true`); the
+release job then writes `latest.json` and publishes it to the `updater` pre-release. The app polls
+`https://github.com/Nergy101/Harbor/releases/download/updater/latest.json` (configured in
+`src-tauri/tauri.conf.json` → `plugins.updater.endpoints`). The capability permissions
+`updater:default` and `process:allow-restart` are enabled for the main window.
+
+> **If you lose the private key or its password**, you can no longer sign updates for existing
+> installs: rotate the key in `tauri.conf.json` and ship the new public key with a manual
+> install first.
 
 ### The CI workflow — `.github/workflows/build.yml`
 
@@ -342,7 +381,7 @@ Harbor/
 │   ├── shell/                  # TopStrip, Navigator, Tabs, ContextPanel, BentoCard,
 │   │                           # XTermView, AgentLogo, Toasts, Cheatsheet, …
 │   └── views/                  # Home, HomeOverview, HomeQuickActions, HomeWorktrees,
-│                               # Focus, Plan, Sessions, Diff, Board, Settings
+│                               # Focus, Plan, Sessions, Diff, Board, Settings, UpdatesPanel
 ├── src-tauri/                  # Tauri 2 (Rust) backend
 │   ├── src/lib.rs              # Tauri commands (scan, sessions, git, agent tasks, …)
 │   ├── src/config.rs           # ~/.harbor/config.toml model + agent modes

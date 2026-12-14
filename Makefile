@@ -183,6 +183,14 @@ release-dry: ## Preview a release without changing anything: make release-dry VE
 	@test -n "$(VERSION)" || { echo "Usage: make release-dry VERSION=0.2.0" >&2; exit 1; }
 	./scripts/release.sh "$(VERSION)" --dry-run
 
+.PHONY: release-secrets
+release-secrets: ## Upload the updater signing key (~/.tauri/harbor.key) to GitHub Actions secrets
+	@test -f $(HOME)/.tauri/harbor.key || { echo "Missing $(HOME)/.tauri/harbor.key - see README -> Updater signing keys" >&2; exit 1; }
+	@test -f $(HOME)/.tauri/harbor.key.password || { echo "Missing $(HOME)/.tauri/harbor.key.password" >&2; exit 1; }
+	gh secret set TAURI_SIGNING_PRIVATE_KEY < $(HOME)/.tauri/harbor.key
+	gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < $(HOME)/.tauri/harbor.key.password
+	@echo "Updater signing secrets uploaded to GitHub Actions."
+
 .PHONY: release-tags
 release-tags: ## List released tags (newest first)
 	@git tag --sort=-v:refname | grep '^v' | sed -n '1,20p' || echo "No release tags yet."
