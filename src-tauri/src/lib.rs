@@ -316,7 +316,7 @@ fn agent_mode_args(cfg: &config::HarborConfig, cli: &str, args: &[String]) -> Ve
     let Some(mode) = config::mode_for_agent(cfg, cli) else {
         return Vec::new();
     };
-    let flags = config::agent_mode_args(cli, Some(mode.as_str()));
+    let flags = config::agent_mode_args(cfg, cli, Some(mode.as_str()));
     // If the caller's own args already specify a policy/mode, don't add ours.
     let dup = flags.iter().any(|f| {
         f.starts_with("--")
@@ -816,23 +816,24 @@ struct AgentModeOption {
 struct AgentModesInfo {
     agent: String,
     choices: Vec<AgentModeOption>,
+    /// User-defined modes for this agent (name + raw CLI args).
+    custom: Vec<config::AgentModeDef>,
 }
 
-/// Mode choices per coding agent (for the Settings UI), ordered with the
-/// agent's own default first.
+/// Mode choices per coding agent (for the Settings UI): the built-in list
+/// (default first) plus any user-defined modes for that agent.
 #[tauri::command]
 async fn agent_mode_choices() -> Result<Vec<AgentModesInfo>, String> {
+    let cfg = config::load_config().map_err(|e| e.to_string())?;
     Ok(config::agent_mode_choices()
         .into_iter()
-        .map(|(agent, choices)| AgentModesInfo {
+        .map(|(agent, _)| AgentModesInfo {
             agent: agent.to_string(),
-            choices: choices
+            choices: config::mode_choices_for(&cfg, agent)
                 .into_iter()
-                .map(|(value, label)| AgentModeOption {
-                    value: value.to_string(),
-                    label: label.to_string(),
-                })
+                .map(|(value, label)| AgentModeOption { value, label })
                 .collect(),
+            custom: config::custom_modes(&cfg, agent),
         })
         .collect())
 }
@@ -845,6 +846,46 @@ async fn set_agent_mode(agent: String, mode: Option<String>) -> Result<(), Strin
     // default" (no mode flag). (A missing key would fall back to built-ins.)
     let v = mode.map(|m| m.trim().to_string()).unwrap_or_default();
     cfg.agent_modes.insert(agent, v);
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+/// Add (or replace) a user-defined mode for a coding agent: a `name` shown in
+/// Settings and the raw CLI `args` passed to the agent when that mode is on.
+#[tauri::command]
+async fn add_agent_mode(agent: String, name: String, args: String) -> Result<(), String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("mode name is required".into());
+    }
+    let base = config::agent_base(&agent);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    let list = cfg.agent_modes_custom.entry(base).or_default();
+    if let Some(existing) = list.iter_mut().find(|m| m.name == name) {
+        existing.args = args.trim().to_string();
+    } else {
+        list.push(config::AgentModeDef {
+            name,
+            args: args.trim().to_string(),
+        });
+    }
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+/// Remove a user-defined mode. If it was the selected mode for that agent,
+/// fall back to the agent's own default.
+#[tauri::command]
+async fn remove_agent_mode(agent: String, name: String) -> Result<(), String> {
+    let base = config::agent_base(&agent);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    if let Some(list) = cfg.agent_modes_custom.get_mut(&base) {
+        list.retain(|m| m.name != name);
+        if list.is_empty() {
+            cfg.agent_modes_custom.remove(&base);
+        }
+    }
+    if cfg.agent_modes.get(&base).map(String::as_str) == Some(name.as_str()) {
+        cfg.agent_modes.insert(base, String::new());
+    }
     config::save_config(&cfg).map_err(|e| e.to_string())
 }
 
@@ -1286,6 +1327,8 @@ pub fn run() {
             agent_task,
             agent_mode_choices,
             set_agent_mode,
+            add_agent_mode,
+            remove_agent_mode,
             get_bookmarks,
             set_bookmarks,
             repo_diff,

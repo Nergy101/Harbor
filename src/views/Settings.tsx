@@ -6,10 +6,11 @@ import { FolderPlus, Moon, Sun, X } from "lucide-react";
 import { api } from "@/lib/tauri";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { UpdatesPanel } from "@/views/UpdatesPanel";
+import { AgentModesSection } from "@/views/AgentModes";
 import { useHarbor } from "@/store";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
-const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes", "copilot"];
+const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes", "copilot", "pi"];
 
 export function Settings() {
   const { settingsOpen, setSettingsOpen, theme, setTheme } = useHarbor();
@@ -22,11 +23,6 @@ export function Settings() {
   const { data: cfg } = useQuery({
     queryKey: ["config"],
     queryFn: api.getConfig,
-    enabled: settingsOpen,
-  });
-  const { data: modeChoices } = useQuery({
-    queryKey: ["agentModeChoices"],
-    queryFn: api.agentModeChoices,
     enabled: settingsOpen,
   });
   const [draft, setDraft] = useState("");
@@ -187,53 +183,8 @@ export function Settings() {
           </p>
         </div>
 
-        {/* Agent modes — default CLI mode / permission policy per coding agent */}
-        <div className="px-4 py-3 border-b border-border shrink-0">
-          <div className="text-[12.5px] uppercase tracking-[0.07em] text-faint font-semibold mb-2">
-            Agent modes
-          </div>
-          <ul className="space-y-1.5">
-            {(modeChoices ?? []).map(({ agent, choices }) => {
-              const current = cfg?.agent_modes?.[agent] ?? "";
-              return (
-                <li key={agent} className="flex items-center gap-2 flex-wrap">
-                  <AgentLogo agent={agent} size={16} className="shrink-0" />
-                  <span className="mono text-[13.5px] text-text2 w-[76px] shrink-0">{agent}</span>
-                  <select
-                    className="bg-panel2 border border-border rounded-sm text-[13px] text-muted px-1.5 py-1 hover:border-border-strong outline-none flex-1 min-w-[160px]"
-                    value={current}
-                    title={`Default mode for ${agent} sessions started by Harbor`}
-                    onChange={async (e) => {
-                      const v = e.target.value || null;
-                      try {
-                        await api.setAgentMode(agent, v);
-                        refresh();
-                        useHarbor.getState().pushToast(
-                          v ? `${agent} mode → ${v}` : `${agent} mode → default`,
-                          "ok",
-                        );
-                      } catch (err) {
-                        useHarbor.getState().pushToast(`Could not set ${agent} mode: ${err}`, "error");
-                      }
-                    }}
-                  >
-                    {choices.map((c) => (
-                      <option key={c.value || "default"} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="text-[12.5px] text-dim mt-2">
-            Applied to every session Harbor starts for that agent — spawn, resume, plan and agent
-            tasks (unless a folder's extra agent args override the same flag).{" "}
-            <span className="text-text2">vibe</span> defaults to{" "}
-            <span className="mono">smart-approve</span>.
-          </p>
-        </div>
+        {/* Agent modes — per-agent default CLI mode (2 columns) + custom modes */}
+        <AgentModesSection />
 
         {/* Integrations — optional, off by default */}
         <div className="px-4 py-3 border-b border-border shrink-0">

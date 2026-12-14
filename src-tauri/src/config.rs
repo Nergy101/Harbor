@@ -19,6 +19,19 @@ pub struct HarborConfig {
     /// session Harbor starts for that agent (spawn, resume, plan, agent tasks).
     #[serde(default)]
     pub agent_modes: HashMap<String, String>,
+    /// User-added modes per coding agent, on top of the built-in list:
+    /// `[[agent_modes_custom.vibe]] name = "think hard" args = "--thinking high"`.
+    /// Selecting such a mode stores its `name` in `agent_modes.<agent>`.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub agent_modes_custom: HashMap<String, Vec<AgentModeDef>>,
+}
+
+/// A user-defined mode for an agent: `name` is what appears in Settings and is
+/// stored in `agent_modes`, `args` is the raw CLI arguments passed to the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AgentModeDef {
+    pub name: String,
+    pub args: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -147,6 +160,7 @@ pub fn default_config() -> HarborConfig {
         integrations: Integrations::default(),
         trackers: Trackers::default(),
         agent_modes: default_agent_modes(),
+        agent_modes_custom: HashMap::new(),
     }
 }
 
@@ -209,6 +223,24 @@ pub fn agent_mode_choices() -> Vec<(&'static str, Vec<(&'static str, &'static st
             "hermes",
             vec![("", "default"), ("yolo", "yolo (bypass approvals)")],
         ),
+        (
+            "copilot",
+            vec![
+                ("", "default (interactive)"),
+                ("plan", "plan"),
+                ("autopilot", "autopilot"),
+                ("assisted", "assisted approval"),
+                ("yolo", "yolo (allow all)"),
+            ],
+        ),
+        (
+            "pi",
+            vec![
+                ("", "default"),
+                ("approve", "approve trusted project files"),
+                ("read-only", "read-only (read, grep, find, ls)"),
+            ],
+        ),
     ]
 }
 
@@ -226,13 +258,61 @@ pub fn mode_for_agent(cfg: &HarborConfig, cli: &str) -> Option<String> {
     }
 }
 
+/// Normalise an agent name to its CLI base (`/usr/bin/vibe` → `vibe`).
+pub fn agent_base(cli: &str) -> String {
+    cli.rsplit('/').next().unwrap_or(cli).to_lowercase()
+}
+
+/// User-defined modes for an agent (empty when none were added).
+pub fn custom_modes(cfg: &HarborConfig, cli: &str) -> Vec<AgentModeDef> {
+    let base = agent_base(cli);
+    cfg.agent_modes_custom
+        .get(&base)
+        .or_else(|| cfg.agent_modes_custom.get(cli))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// All mode choices for an agent: the built-in list plus any user-defined ones.
+pub fn mode_choices_for(cfg: &HarborConfig, agent: &str) -> Vec<(String, String)> {
+    let base = agent_base(agent);
+    let mut out: Vec<(String, String)> = agent_mode_choices()
+        .into_iter()
+        .find(|(a, _)| *a == base)
+        .map(|(_, choices)| {
+            choices
+                .into_iter()
+                .map(|(v, l)| (v.to_string(), l.to_string()))
+                .collect()
+        })
+        .unwrap_or_else(|| vec![("".to_string(), "default".to_string())]);
+    for c in custom_modes(cfg, &base) {
+        let label = if c.args.trim().is_empty() {
+            format!("{} (custom)", c.name)
+        } else {
+            format!("{} (custom: {})", c.name, c.args.trim())
+        };
+        out.push((c.name, label));
+    }
+    out
+}
+
 /// CLI arguments implementing the configured mode for an agent (empty when
 /// the agent has no configured mode or it is the agent's own default).
-pub fn agent_mode_args(cli: &str, mode: Option<&str>) -> Vec<String> {
+/// A mode matching a user-defined mode passes that mode's raw `args`; otherwise
+/// the built-in mapping below applies.
+pub fn agent_mode_args(cfg: &HarborConfig, cli: &str, mode: Option<&str>) -> Vec<String> {
     let Some(mode) = mode.map(str::trim).filter(|m| !m.is_empty()) else {
         return Vec::new();
     };
-    let base = cli.rsplit('/').next().unwrap_or(cli).to_lowercase();
+    let base = agent_base(cli);
+    // User-defined mode first (by name).
+    if let Some(def) = custom_modes(cfg, &base)
+        .into_iter()
+        .find(|d| d.name == mode)
+    {
+        return def.args.split_whitespace().map(|s| s.to_string()).collect();
+    }
     let flag = |args: &[&str]| args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     match base.as_str() {
         "vibe" => flag(&["--approval-policy", mode]),
@@ -249,6 +329,18 @@ pub fn agent_mode_args(cli: &str, mode: Option<&str>) -> Vec<String> {
         },
         "hermes" => match mode {
             "yolo" => flag(&["--yolo"]),
+            _ => Vec::new(),
+        },
+        "copilot" => match mode {
+            "plan" => flag(&["--mode", "plan"]),
+            "autopilot" => flag(&["--mode", "autopilot"]),
+            "assisted" => flag(&["--assisted-approval"]),
+            "yolo" => flag(&["--yolo"]),
+            _ => Vec::new(),
+        },
+        "pi" => match mode {
+            "approve" => flag(&["--approve"]),
+            "read-only" => flag(&["--tools", "read,grep,find,ls"]),
             _ => Vec::new(),
         },
         _ => Vec::new(),
@@ -296,18 +388,19 @@ mod mode_tests {
             Some("smart-approve")
         );
         assert_eq!(
-            agent_mode_args("vibe", Some("smart-approve")),
+            agent_mode_args(&cfg, "vibe", Some("smart-approve")),
             vec!["--approval-policy".to_string(), "smart-approve".to_string()]
         );
     }
 
     #[test]
     fn claude_permission_mode_and_default() {
+        let cfg = default_config();
         assert_eq!(
-            agent_mode_args("claude", Some("acceptEdits")),
+            agent_mode_args(&cfg, "claude", Some("acceptEdits")),
             vec!["--permission-mode".to_string(), "acceptEdits".to_string()]
         );
-        assert!(agent_mode_args("claude", None).is_empty());
-        assert!(agent_mode_args("zsh", Some("smart-approve")).is_empty());
+        assert!(agent_mode_args(&cfg, "claude", None).is_empty());
+        assert!(agent_mode_args(&cfg, "zsh", Some("smart-approve")).is_empty());
     }
 }

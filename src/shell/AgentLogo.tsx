@@ -164,6 +164,17 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
       </span>
     );
   }
+  if (a === "pi" || a.startsWith("pi-")) {
+    const fg = theme === "light" ? "#111111" : "#F6F6F6";
+    return (
+      <span className={className} title="Pi" style={{ display: "inline-flex", width: size, height: size }}>
+        <svg viewBox="0 0 560 560" width={size} height={size} fill="none" aria-label="Pi">
+          <path fill={fg} d="M420 280H280V140H0V0h420zm140 280H420V280h140z" />
+          <path fill={fg} d="M140 560H0V140h140v140h140v140H140z" />
+        </svg>
+      </span>
+    );
+  }
   if (a.includes("copilot")) {
     return (
       <span className={className} title="GitHub Copilot" style={{ display: "inline-flex", width: size, height: size }}>

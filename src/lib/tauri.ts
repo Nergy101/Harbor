@@ -168,9 +168,15 @@ export interface AgentModeOption {
   value: string;
   label: string;
 }
+export interface AgentModeDef {
+  name: string;
+  args: string;
+}
 export interface AgentModesInfo {
   agent: string;
   choices: AgentModeOption[];
+  /** User-defined modes for this agent (name + raw CLI args). */
+  custom: AgentModeDef[];
 }
 
 export interface PlanWorkResult {
@@ -230,6 +236,10 @@ export const api = {
   agentModeChoices: () => invoke<AgentModesInfo[]>("agent_mode_choices"),
   setAgentMode: (agent: string, mode: string | null) =>
     invoke<void>("set_agent_mode", { agent, mode }),
+  addAgentMode: (agent: string, name: string, args: string) =>
+    invoke<void>("add_agent_mode", { agent, name, args }),
+  removeAgentMode: (agent: string, name: string) =>
+    invoke<void>("remove_agent_mode", { agent, name }),
   setRoot: (path: string, tracker: string | null, agent: string | null, args?: string | null) =>
     invoke<void>("set_root", { path, tracker, agent, args: args ?? null }),
   removeRoot: (path: string) => invoke<void>("remove_root", { path }),
