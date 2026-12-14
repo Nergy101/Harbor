@@ -61,9 +61,9 @@ export function Sessions() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [persisted]);
 
-  // Whenever the live list changes, merge it into the remembered list and
-  // persist. This keeps the tab bar across restarts (restarted sessions show
-  // as exited/dimmed, their ids stay stable within one app run).
+  // Whenever the live list changes, record the running sessions in the
+  // persisted list (goal/metadata). Stopped or exited sessions are dropped —
+  // a stopped session's tab is closed, not kept as a grey dot.
   useEffect(() => {
     // Wait until the persisted list has been loaded, otherwise the first merge
     // would start from an empty map and overwrite the DB (losing remembered
@@ -73,6 +73,11 @@ export function Sessions() {
     for (const s of savedSessions.length > 0 ? savedSessions : persisted) byId.set(s.id, s);
     let changed = false;
     for (const s of allSessions) {
+      if (s.status !== "running") {
+        // A stopped/exited session: its tab is gone — drop the record too.
+        if (byId.delete(s.id)) changed = true;
+        continue;
+      }
       const prev = byId.get(s.id);
       if (!prev) {
         byId.set(s.id, {
@@ -102,26 +107,15 @@ export function Sessions() {
   }, [allSessions, persisted]);
 
   // Sessions living in this project — exact cwd match, or a worktree/subdir
-  // that no more specific project owns. Remembered (exited) sessions are
-  // included so the tab bar survives restarts.
+  // that no more specific project owns. Only *running* sessions get a tab:
+  // when a session is stopped/exits, its tab closes.
   const allPaths = useMemo(() => projects.map((p) => p.path), [projects]);
   const projectSessions: AgentSession[] = useMemo(() => {
     if (!cwd) return [];
-    const live = sessionsForProject(allSessions, cwd, allPaths);
-    const liveIds = new Set(live.map((s) => s.id));
-    const remembered: AgentSession[] = sessionsForProject(savedSessions, cwd, allPaths)
-      .filter((s) => !liveIds.has(s.id))
-      .map((s) => ({
-        id: s.id,
-        cli: s.cli,
-        cwd: s.cwd,
-        pid: null,
-        started_at: s.started_at,
-        status: "exited" as const,
-        goal: s.goal,
-      }));
-    return [...live, ...remembered];
-  }, [allSessions, cwd, allPaths, savedSessions]);
+    return sessionsForProject(allSessions, cwd, allPaths).filter(
+      (s) => s.status === "running",
+    );
+  }, [allSessions, cwd, allPaths]);
 
   // Plan metadata (title) by session id for this project.
   const planBySession = useMemo(() => {
@@ -132,32 +126,16 @@ export function Sessions() {
     return m;
   }, [planSessions, cwd]);
 
-  const tabs: SessionTab[] = useMemo(() => {
-    const seen = new Set<number>();
-    const out: SessionTab[] = [];
-    for (const s of projectSessions) {
-      seen.add(s.id);
-      out.push({
+  const tabs: SessionTab[] = useMemo(
+    () =>
+      projectSessions.map((s) => ({
         id: s.id,
         cli: s.cli,
         title: planBySession.get(s.id) ?? s.goal ?? "",
-        running: s.status === "running",
-      });
-    }
-    // Remembered plan sessions that already exited (not in the live list).
-    for (const ps of Object.values(planSessions)) {
-      if (cwd && sessionsForProject([ps], cwd, allPaths).length > 0 && !seen.has(ps.sessionId)) {
-        seen.add(ps.sessionId);
-        out.push({
-          id: ps.sessionId,
-          cli: ps.agent,
-          title: ps.title,
-          running: false,
-        });
-      }
-    }
-    return out;
-  }, [projectSessions, planBySession, planSessions, cwd]);
+        running: true,
+      })),
+    [projectSessions, planBySession],
+  );
 
   // Reset selection when switching projects.
   useEffect(() => {
