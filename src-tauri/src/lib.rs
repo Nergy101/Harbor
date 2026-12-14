@@ -428,6 +428,168 @@ fn planning_prompt(repo_path: &str, prompt: &str, ticket: Option<&str>) -> Strin
 }
 
 #[derive(serde::Serialize)]
+struct AgentTaskResult {
+    session_id: u64,
+    agent: String,
+    cwd: String,
+    prompt: String,
+}
+
+/// Owned repo state summarised for an agent prompt (dirty / ahead / behind / branch / changed files).
+fn repo_state_summary(repo: &std::path::Path, info: &git::ProjectInfo) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    lines.push(format!("branch: {}", info.branch.clone().unwrap_or_else(|| "(detached / unknown)".into())));
+    if info.dirty {
+        // List the changed paths so the agent knows exactly what is uncommitted.
+        if let Ok(status) = git::run_op(repo, &["status", "--porcelain"]) {
+            let files: Vec<&str> = status.lines().filter(|l| !l.trim().is_empty()).collect();
+            if !files.is_empty() {
+                lines.push(format!("dirty: {} changed file(s):", files.len()));
+                for f in files.iter().take(40) {
+                    lines.push(format!("  {f}"));
+                }
+            } else {
+                lines.push("dirty: yes".into());
+            }
+        } else {
+            lines.push("dirty: yes".into());
+        }
+    } else {
+        lines.push("working tree: clean".into());
+    }
+    if info.ahead > 0 {
+        lines.push(format!("ahead of upstream by {} commit(s)", info.ahead));
+    }
+    if info.behind > 0 {
+        lines.push(format!("behind upstream by {} commit(s)", info.behind));
+    }
+    if let Some(c) = &info.last_commit {
+        lines.push(format!("last commit: {c}"));
+    }
+    lines.join("\n")
+}
+
+/// Spawn an interactive agent session in `cwd` with a task prompt. The
+/// configured per-folder agent CLI is used (plus its extra CLI args).
+/// `kind` selects the task:
+///   - "ask":          ask the user clarifying questions about the repo state and what to do next
+///   - "decide":       decide and clean up the repo state itself (no questions, act)
+#[tauri::command]
+async fn agent_task(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cwd: String,
+    kind: String,
+    root_key: Option<String>,
+    context: Option<String>,
+) -> Result<AgentTaskResult, String> {
+    let repo = std::path::PathBuf::from(&cwd);
+    if !repo.is_dir() {
+        return Err(format!("not a directory: {cwd}"));
+    }
+    let cfg = config::load_config().map_err(|e| e.to_string())?;
+    let root_key = root_key
+        .filter(|k| cfg.roots.contains_key(k))
+        .or_else(|| root_key_for(&cwd));
+    let agent = root_key
+        .as_ref()
+        .and_then(|k| cfg.roots.get(k))
+        .and_then(|r| r.agent.clone())
+        .unwrap_or_else(|| "claude".to_string());
+
+    let info = git::scan_project(&repo, &repo).map_err(|e| e.to_string())?;
+    let summary = repo_state_summary(&repo, &info);
+
+    let prompt = match kind.as_str() {
+        "ask" => format!(
+            "You are helping me tidy up the git repository at {cwd}.\n\nCurrent state:\n{summary}\n\nBefore touching anything, ask me clarifying questions about this state and what you should do next — e.g. whether uncommitted changes are intentional, what a good commit message / split would be, whether to push or pull, and anything else you are unsure about. Then propose a concrete sequence of steps and what to do. Do NOT modify files, commit, push or pull until I confirm."
+        ),
+        "decide" => format!(
+            "You are helping me tidy up the git repository at {cwd}. Decide what to do and clean it up yourself, end to end.\n\nCurrent state:\n{summary}\n\nDo what a careful maintainer would: inspect the uncommitted changes, commit them with sensible message(s) (grouping unrelated changes if appropriate), sync with upstream (pull --rebase / merge only if it is safe — never force-push, never reset or discard my work), push if ahead, and leave the repo in a clean, synced state. Use the repo's conventions and history to pick commit messages. If a change looks like leftover scratch/debug work you are unsure about, make a safe call and explain it in the final summary instead of asking me. Report what you did at the end."
+        ),
+        "worktrees" => {
+            // All worktrees (this repo + the others that share its root, if any),
+            // with their branch, dirtiness, whether the branch is merged, and
+            // how old the last commit is — enough for the agent to judge.
+            let mut rows: Vec<String> = Vec::new();
+            let mut list: Vec<(std::path::PathBuf, git::WorktreeInfo)> = Vec::new();
+            if let Ok(trees) = git::list_worktrees(&repo) {
+                for t in trees {
+                    list.push((repo.clone(), t));
+                }
+            }
+            for t in &list {
+                let wt = &t.1;
+                let wp = std::path::Path::new(&wt.path);
+                let is_main = wp == repo.as_path();
+                let last = git::run_op(wp, &["log", "-1", "--format=%cr|%s"]).unwrap_or_default();
+                let merged = if wt.branch.is_empty() || is_main {
+                    String::new()
+                } else {
+                    // Is the branch fully merged into the main worktree's HEAD?
+                    match git::run_op(&repo, &["-C", &repo.to_string_lossy(), "branch", "--merged", "HEAD"]) {
+                        Ok(o) if o.lines().any(|l| l.trim().trim_start_matches('*').trim() == wt.branch) => {
+                            " [branch merged into current HEAD]".to_string()
+                        }
+                        _ => String::new(),
+                    }
+                };
+                rows.push(format!(
+                    "- {}{} — branch `{}`{}{}{}\n  last commit: {}\n  path: {}",
+                    wt.path,
+                    if is_main { " (main checkout)" } else { "" },
+                    if wt.branch.is_empty() { "(detached)" } else { &wt.branch },
+                    if wt.dirty { " — DIRTY (uncommitted changes)" } else { " — clean" },
+                    merged,
+                    if wt.head.is_empty() { String::new() } else { format!(" — head {}", wt.head) },
+                    if last.is_empty() { "(no commits)" } else { &last },
+                    wt.path
+                ));
+            }
+            format!(
+                "You are helping me tidy up git worktrees for the repository at {cwd}.\n\nWorktrees found:\n{}\n\nInspect them (branches, whether they still have unmerged commits, last activity, whether anything dirty would be lost). Propose which worktrees to REMOVE (outdated: stale, merged, abandoned) and which to KEEP, with one-line reasons. Then list the exact `git worktree remove <path>` (and `git branch -d <branch>`) commands you would run, per worktree. Do NOT actually remove anything yet — wait for my go-ahead.",
+                rows.join("\n")
+            )
+        }
+        other => return Err(format!("unknown agent task kind: {other}")),
+    };
+    let mut prompt = prompt;
+    if let Some(extra_ctx) = context.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        prompt.push_str("\n\nContext from Harbor (worktrees across all projects):\n");
+        prompt.push_str(extra_ctx);
+        prompt.push_str("\n\nInspect the actual repositories/worktrees before deciding. Propose which to REMOVE (outdated) and which to KEEP, with one-line reasons, and list the exact commands per worktree. Do not remove anything yet — wait for my go-ahead.");
+    }
+
+    let extra: Vec<String> = root_key
+        .as_ref()
+        .and_then(|k| cfg.roots.get(k))
+        .and_then(|r| r.args.clone())
+        .map(|a| a.split_whitespace().map(|s| s.to_string()).collect())
+        .unwrap_or_default();
+    let mut args: Vec<String> = extra;
+    // Take the prompt from stdin? No: interactive agent CLIs accept it as a positional arg.
+    args.push(prompt.clone());
+    let goal = Some(match kind.as_str() {
+        "ask" => format!("ask agent about {}", info.name),
+        "decide" => format!("clean up {}", info.name),
+        "worktrees" => format!("which worktrees to remove ({})", info.name),
+        _ => format!("agent task ({})", info.name),
+    });
+    record_history(&state.db, &agent, &cwd, goal.as_deref());
+    let session_id = state
+        .procs
+        .spawn_with_goal(app, &agent, &cwd, &args, goal)
+        .map_err(|e| e.to_string())?;
+
+    Ok(AgentTaskResult {
+        session_id,
+        agent,
+        cwd,
+        prompt,
+    })
+}
+
+#[derive(serde::Serialize)]
 struct PlanWorkResult {
     session_id: u64,
     agent: String,
@@ -867,6 +1029,7 @@ fn set_dock_icon() {
             git_create_pr,
             begin_work_plan,
             plan_work,
+            agent_task,
             get_bookmarks,
             set_bookmarks,
             repo_diff,

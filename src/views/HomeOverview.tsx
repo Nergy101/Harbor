@@ -1,26 +1,24 @@
-//! Home → Overview: a large statistics + action card.
-//! Tabs: Needs attention · Recent activity · Worktrees · Stacks.
+//! Home → Overview cards (no sub-tabs — each section is its own card):
+//!   Overview (stat tiles) · Needs attention · Recent activity · Worktrees · Stacks
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
   ExternalLink,
   GitBranch,
   GitCompare,
-  History as HistoryIcon,
+  MessageSquareText,
   RotateCcw,
+  Sparkles,
   Split,
   TerminalSquare,
 } from "lucide-react";
 import { api, type ProjectInfo } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { isAgentCli } from "@/lib/agents";
-import { Spinner } from "@/shell/BentoCard";
-
-type Section = "attention" | "activity" | "worktrees" | "stacks";
+import { agentForProject, isAgentCli } from "@/lib/agents";
+import { BentoCard, Spinner } from "@/shell/BentoCard";
 
 function timeAgo(ts: number): string {
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
@@ -40,19 +38,32 @@ const STACK_LABEL: Record<string, string> = {
   java: "Java",
 };
 
+const btn =
+  "inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-50";
+
 export function HomeOverview({
   projects,
   onStackFilter,
+  scanLoading = false,
 }: {
   projects: ProjectInfo[];
   /** Toggle the Folders stack filter (value null = show all). */
   onStackFilter: (stack: string | null) => void;
+  scanLoading?: boolean;
 }) {
-  const { selectProject, setFocusTab, setFocusSessionId, setMode, pushToast, setSettingsOpen } =
-    useHarbor();
+  const {
+    selectProject,
+    setFocusTab,
+    setFocusSessionId,
+    setMode,
+    pushToast,
+    setSettingsOpen,
+    selectedProject,
+  } = useHarbor();
   const qc = useQueryClient();
-  const [section, setSection] = useState<Section>("attention");
+  const [agentBusy, setAgentBusy] = useState<string | null>(null);
 
+  const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const { data: sessions } = useQuery({ queryKey: ["sessions"], queryFn: api.listSessions, refetchInterval: 3000 });
   const { data: worktrees, isLoading: wtLoading } = useQuery({
     queryKey: ["allWorktrees"],
@@ -65,24 +76,21 @@ export function HomeOverview({
     refetchInterval: 8000,
   });
 
-  const allPaths = projects.map((p) => p.path);
   const projectOf = (cwd: string) =>
     projects
       .filter((p) => cwd === p.path || cwd.startsWith(`${p.path}/`))
       .sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 
-  // ---- Needs attention: dirty / ahead / behind / stale ---------------------------------
+  // ---- Needs attention: dirty / ahead / behind ---------------------------------
   const attention = useMemo(() => {
-    const rows = projects
-      .filter((p) => p.dirty || p.ahead > 0 || p.behind > 0)
-      .sort((a, b) => {
-        const score = (p: ProjectInfo) => (p.dirty ? 2 : 0) + (p.behind > 0 ? 1 : 0) + (p.ahead > 0 ? 1 : 0);
-        return score(b) - score(a);
-      });
-    return rows;
+    const score = (p: ProjectInfo) =>
+      (p.dirty ? 2 : 0) + (p.behind > 0 ? 1 : 0) + (p.ahead > 0 ? 1 : 0);
+    return projects
+      .filter((p) => score(p) > 0)
+      .sort((a, b) => score(b) - score(a));
   }, [projects]);
 
-  // ---- Stacks breakdown --------------------------------------------------------------
+  // ---- Stacks breakdown ---------------------------------------------------------
   const stacks = useMemo(() => {
     const counts = new Map<string, number>();
     let unknown = 0;
@@ -90,8 +98,7 @@ export function HomeOverview({
       if (p.stack) counts.set(p.stack, (counts.get(p.stack) ?? 0) + 1);
       else unknown++;
     }
-    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-    return { rows, unknown };
+    return { rows: [...counts.entries()].sort((a, b) => b[1] - a[1]), unknown };
   }, [projects]);
 
   const openSession = (cwd: string, cli = "zsh", args: string[] = ["-l"]) => {
@@ -128,7 +135,35 @@ export function HomeOverview({
     }
   };
 
-  const counts: [string, number, string][] = [
+  /** Spawn the project's agent with a task prompt: `ask` questions or `decide` + clean up. */
+  const runAgentTask = async (
+    p: ProjectInfo,
+    kind: "ask" | "decide" | "worktrees",
+    context?: string,
+  ) => {
+    if (agentBusy) return;
+    setAgentBusy(`${p.path}:${kind}`);
+    try {
+      const res = await api.agentTask(p.path, kind, undefined, context);
+      qc.invalidateQueries({ queryKey: ["sessions"] });
+      qc.invalidateQueries({ queryKey: ["allHistory"] });
+      selectProject(p);
+      setFocusSessionId(res.session_id);
+      setFocusTab("sessions");
+      setMode("focus");
+      if (kind === "decide") {
+        pushToast(`${res.agent} is cleaning up ${p.name}…`, "info");
+      } else if (kind === "worktrees") {
+        pushToast(`${res.agent} is reviewing ${p.name}'s worktrees…`, "info");
+      }
+    } catch (e) {
+      pushToast(`Could not start agent: ${String(e)}`, "error");
+    } finally {
+      setAgentBusy(null);
+    }
+  };
+
+  const counts: [string, number, string, string?][] = [
     ["projects", projects.length, "text-text"],
     ["sessions", (sessions ?? []).length, "text-text"],
     ["agents", (sessions ?? []).filter((s) => isAgentCli(s.cli)).length, "text-accent"],
@@ -136,73 +171,88 @@ export function HomeOverview({
     ["ahead / behind", projects.filter((p) => p.ahead > 0 || p.behind > 0).length, "text-ok"],
   ];
 
-  const TABS: [Section, string][] = [
-    ["attention", "Needs attention"],
-    ["activity", "Recent activity"],
-    ["worktrees", "Worktrees"],
-    ["stacks", "Stacks"],
-  ];
-
   return (
-    <div className="card p-4 sm:p-5 min-w-0">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2 text-[13px] uppercase tracking-[0.07em] text-faint font-semibold">
-          Overview
-        </div>
-        <button
-          className="text-[12.5px] text-accent hover:underline"
-          onClick={() => setSettingsOpen(true)}
-        >
-          Settings
-        </button>
-      </div>
-
-      {/* Stat tiles */}
-      <div className="grid grid-cols-2 min-[700px]:grid-cols-5 gap-2 mb-4">
-        {counts.map(([label, n, color]) => (
-          <div
-            key={label}
-            className="rounded-sm border border-border/70 bg-panel2/40 px-3 py-2"
-          >
-            <div className={`mono text-2xl leading-none ${color}`}>{n}</div>
-            <div className="text-faint text-[11px] uppercase tracking-wide mt-1.5">{label}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Sub-section tabs */}
-      <div className="flex items-center gap-0 border-b border-border mb-3 overflow-x-auto">
-        {TABS.map(([id, label]) => (
-          <button
-            key={id}
-            className={`px-3 pb-2 pt-1 text-[13.5px] border-b-2 -mb-px whitespace-nowrap transition-colors ${
-              section === id
-                ? "border-accent-strong text-text"
-                : "border-transparent text-faint hover:text-muted"
-            }`}
-            onClick={() => setSection(id)}
-          >
-            {label}
-            {id === "attention" && attention.length > 0 && (
-              <span className="ml-1.5 chip !py-0 !px-1.5 text-[11px] text-warn">{attention.length}</span>
-            )}
-            {id === "worktrees" && (worktrees?.length ?? 0) > 0 && (
-              <span className="ml-1.5 text-[11px] text-faint">{worktrees!.length}</span>
-            )}
+    <>
+      {/* Overview — stat tiles */}
+      <BentoCard
+        title="Overview"
+        className="md:col-span-2 min-w-0"
+        loading={scanLoading}
+        action={
+          <button className="text-[12.5px] text-accent hover:underline" onClick={() => setSettingsOpen(true)}>
+            Settings
           </button>
-        ))}
-      </div>
+        }
+      >
+        <div className="grid grid-cols-2 min-[700px]:grid-cols-5 gap-2">
+          {counts.map(([label, n, color]) => (
+            <div key={label} className="rounded-sm border border-border/70 bg-panel2/40 px-3 py-2">
+              <div className={`mono text-2xl leading-none ${color}`}>{n}</div>
+              <div className="text-faint text-[11px] uppercase tracking-wide mt-1.5">{label}</div>
+            </div>
+          ))}
+        </div>
+      </BentoCard>
 
       {/* Needs attention */}
-      {section === "attention" && (
-        <div>
-          {attention.length === 0 ? (
-            <p className="text-dim text-[14px] py-1">All projects are clean and in sync.</p>
-          ) : (
+      <BentoCard
+        title="Needs attention"
+        className="min-w-0"
+        loading={scanLoading}
+        action={
+          attention.length > 0 ? (
+            <span className="flex items-center gap-2">
+              <span className="chip !py-0 !px-2 text-[11px] text-warn whitespace-nowrap">{attention.length}</span>
+              <button
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-accent/40 bg-accent-soft text-[12.5px] text-accent hover:border-accent transition-colors disabled:opacity-50"
+                title="One agent goes through every project listed here, one by one: decides what to clean up and does it (commits, syncs, pushes)"
+                disabled={!!agentBusy}
+                onClick={async () => {
+                  if (agentBusy) return;
+                  setAgentBusy("all");
+                  try {
+                    let started = 0;
+                    for (const p of attention.slice(0, 10)) {
+                      try {
+                        const res = await api.agentTask(p.path, "decide");
+                        qc.invalidateQueries({ queryKey: ["sessions"] });
+                        setFocusSessionId(res.session_id);
+                        started++;
+                      } catch (e) {
+                        pushToast(`Skipped ${p.name}: ${String(e)}`, "error");
+                      }
+                    }
+                    if (started > 0) {
+                      qc.invalidateQueries({ queryKey: ["sessions"] });
+                      qc.invalidateQueries({ queryKey: ["allHistory"] });
+                      setFocusTab("sessions");
+                      setMode("focus");
+                      pushToast(`Started ${started} cleanup session${started === 1 ? "" : "s"}`, "ok");
+                    }
+                  } finally {
+                    setAgentBusy(null);
+                  }
+                }}
+              >
+                <Sparkles size={13} />
+                Let agent decide and clean up
+              </button>
+            </span>
+          ) : undefined
+        }
+      >
+        {scanLoading ? (
+          <div className="flex items-center gap-2 py-1">
+            <Spinner size={12} />
+            <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+          </div>
+        ) : attention.length === 0 ? (
+          <p className="text-dim text-[14px] py-1">All projects are clean and in sync.</p>
+        ) : (
+          <>
             <ul className="space-y-1">
               {attention.slice(0, 10).map((p) => (
-                <li key={p.path} className="flex items-center gap-2 py-1 min-w-0">
+                <li key={p.path} className="flex items-center gap-2 py-1 min-w-0 flex-wrap">
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
                       p.dirty ? "bg-warn" : p.behind > 0 ? "bg-danger" : "bg-ok"
@@ -221,9 +271,9 @@ export function HomeOverview({
                     {p.ahead > 0 && <span className="text-ok">↑{p.ahead}</span>}
                     {p.behind > 0 && <span className="text-danger">↓{p.behind}</span>}
                   </span>
-                  <span className="ml-auto flex items-center gap-1 shrink-0">
+                  <span className="ml-auto flex items-center gap-1 shrink-0 flex-wrap">
                     <button
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
+                      className={btn}
                       title="Show changes (Diff)"
                       onClick={() => {
                         selectProject(p);
@@ -233,26 +283,27 @@ export function HomeOverview({
                       <GitCompare size={12} /> Diff
                     </button>
                     {p.ahead > 0 && (
-                      <button
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
-                        title="git push"
-                        onClick={() => gitOp(p.path, "push", "Push")}
-                      >
+                      <button className={btn} title="git push" onClick={() => gitOp(p.path, "push", "Push")}>
                         <ArrowUpFromLine size={12} /> Push
                       </button>
                     )}
                     {p.behind > 0 && (
-                      <button
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
-                        title="git pull --ff-only"
-                        onClick={() => gitOp(p.path, "pull", "Pull")}
-                      >
+                      <button className={btn} title="git pull --ff-only" onClick={() => gitOp(p.path, "pull", "Pull")}>
                         <ArrowDownToLine size={12} /> Pull
                       </button>
                     )}
                     <button
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-faint hover:text-accent hover:border-accent/40"
-                      title="Open a shell in this project"
+                      className={`${btn} !text-accent !border-accent/40 hover:!bg-accent-soft`}
+                      title={`Ask the ${p.name} agent: it asks clarifying questions about the repo state and what to do next`}
+                      disabled={!!agentBusy}
+                      onClick={() => runAgentTask(p, "ask")}
+                    >
+                      <MessageSquareText size={12} />
+                      {agentBusy === `${p.path}:ask` ? "Starting…" : "Ask agent"}
+                    </button>
+                    <button
+                      className={btn}
+                      title={`Open a shell in ${p.name}`}
                       onClick={() => openSession(p.path)}
                     >
                       <TerminalSquare size={12} />
@@ -261,114 +312,153 @@ export function HomeOverview({
                 </li>
               ))}
             </ul>
-          )}
-        </div>
-      )}
-
-      {/* Recent activity (session history across projects, oldest → newest) */}
-      {section === "activity" && (
-        <div>
-          {histLoading ? (
-            <div className="flex items-center gap-2 py-1">
-              <Spinner size={12} />
-              <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
-            </div>
-          ) : !history || history.length === 0 ? (
-            <p className="text-dim text-[14px] py-1">
-              No agent sessions yet. Start one from a project's Sessions tab and it shows here.
+            <p className="text-[12px] text-dim mt-3">
+              Populated from the current git state. The button in this card's header runs{" "}
+              <span className="text-muted">decide and clean up</span> on every project here, one by
+              one; <span className="text-muted">Ask agent</span> starts a session that first asks you
+              clarifying questions. Uses each folder's configured agent
+              {attention[0] ? ` (${agentForProject(cfg, attention[0])})` : ""} — also editable in
+              Settings.
             </p>
-          ) : (
-            <ul className="space-y-1">
-              {history.slice(0, 10).map((h, i) => {
-                const owner = projectOf(h.cwd);
-                return (
-                  <li key={`${h.cli}-${h.started_at}-${i}`} className="flex items-center gap-2 py-1 min-w-0">
-                    <AgentLogo agent={h.cli} size={16} className="shrink-0" />
-                    <span className="mono text-[13px] text-text2 shrink-0">{h.cli}</span>
-                    <span className="text-[14px] text-muted truncate min-w-0">
-                      {owner?.name ?? h.cwd}
-                    </span>
-                    {h.goal && <span className="text-[12.5px] text-faint truncate min-w-0">— {h.goal}</span>}
-                    <span className="ml-auto text-[12px] text-dim shrink-0">{timeAgo(h.started_at)}</span>
-                    <span className="flex items-center gap-1 shrink-0">
-                      {isAgentCli(h.cli) && (
-                        <button
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
-                          title={`Reopen: ${h.cli} --continue`}
-                          onClick={() => resume(h.cli, h.cwd, false)}
-                        >
-                          <RotateCcw size={12} /> Reopen
-                        </button>
-                      )}
-                      {h.cli.includes("claude") && (
-                        <button
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-faint hover:text-accent hover:border-accent/40"
-                          title="Fork: claude --continue --fork-session"
-                          onClick={() => resume(h.cli, h.cwd, true)}
-                        >
-                          <Split size={12} />
-                        </button>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
+          </>
+        )}
+      </BentoCard>
 
-      {/* Worktrees across all projects */}
-      {section === "worktrees" && (
-        <div>
-          {wtLoading ? (
-            <div className="flex items-center gap-2 py-1">
-              <Spinner size={12} />
-              <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
-            </div>
-          ) : !worktrees || worktrees.length === 0 ? (
-            <p className="text-dim text-[14px] py-1">
-              No extra worktrees. Create one from a project's context panel (right side, Worktrees).
-            </p>
-          ) : (
-            <ul className="space-y-1">
-              {worktrees.map((w) => (
-                <li key={w.path} className="flex items-center gap-2 py-1 min-w-0">
-                  <GitBranch size={14} className="text-faint shrink-0" />
-                  <span className="mono text-[13px] text-text2 shrink-0">{w.branch || w.path}</span>
-                  <span className="text-[13px] text-faint truncate min-w-0">{w.project_name}</span>
-                  {w.dirty && (
-                    <span className="w-2 h-2 rounded-full bg-warn shrink-0" title="uncommitted changes" />
-                  )}
-                  <span className="ml-auto flex items-center gap-1 shrink-0">
-                    <button
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
-                      title="Start a shell session in this worktree"
-                      onClick={() => openSession(w.path)}
-                    >
-                      <TerminalSquare size={12} /> Shell
-                    </button>
-                    <button
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-faint hover:text-accent hover:border-accent/40"
-                      title="Show in project (Diff)"
-                      onClick={() => {
-                        const owner = projects.find((p) => p.path === w.project);
-                        if (owner) selectProject(owner);
-                        setFocusTab("diff");
-                      }}
-                    >
-                      <ExternalLink size={12} />
-                    </button>
+      {/* Recent activity — session history across projects */}
+      <BentoCard title="Recent activity" className="min-w-0" loading={histLoading}>
+        {histLoading ? (
+          <div className="flex items-center gap-2 py-1">
+            <Spinner size={12} />
+            <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+          </div>
+        ) : !history || history.length === 0 ? (
+          <p className="text-dim text-[14px] py-1">
+            No agent sessions yet. Start one from a project's Sessions tab and it shows here.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {history.slice(0, 10).map((h, i) => {
+              const owner = projectOf(h.cwd);
+              return (
+                <li key={`${h.cli}-${h.started_at}-${i}`} className="flex items-center gap-2 py-1 min-w-0">
+                  <AgentLogo agent={h.cli} size={16} className="shrink-0" />
+                  <span className="mono text-[13px] text-text2 shrink-0">{h.cli}</span>
+                  <span className="text-[14px] text-muted truncate min-w-0">{owner?.name ?? h.cwd}</span>
+                  {h.goal && <span className="text-[12.5px] text-faint truncate min-w-0">— {h.goal}</span>}
+                  <span className="ml-auto text-[12px] text-dim shrink-0">{timeAgo(h.started_at)}</span>
+                  <span className="flex items-center gap-1 shrink-0">
+                    {isAgentCli(h.cli) && (
+                      <button className={btn} title={`Reopen: ${h.cli} --continue`} onClick={() => resume(h.cli, h.cwd, false)}>
+                        <RotateCcw size={12} /> Reopen
+                      </button>
+                    )}
+                    {h.cli.includes("claude") && (
+                      <button
+                        className={btn}
+                        title="Fork: claude --continue --fork-session"
+                        onClick={() => resume(h.cli, h.cwd, true)}
+                      >
+                        <Split size={12} />
+                      </button>
+                    )}
                   </span>
                 </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+              );
+            })}
+          </ul>
+        )}
+      </BentoCard>
+
+      {/* Worktrees across all projects */}
+      <BentoCard
+        title="Worktrees"
+        className="min-w-0"
+        loading={wtLoading}
+        action={
+          worktrees && worktrees.length > 0 ? (
+            <span className="flex items-center gap-2">
+              <span className="text-[12.5px] text-dim">{worktrees.length}</span>
+              <button
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-accent/40 bg-accent-soft text-[12.5px] text-accent hover:border-accent transition-colors disabled:opacity-50"
+                title="Start an agent session that reviews the worktrees, proposes which are outdated to remove and which to keep — and waits for your go-ahead"
+                disabled={!!agentBusy}
+                onClick={() => {
+                  if (agentBusy || !worktrees || worktrees.length === 0) return;
+                  // Prefer the project of the selected project (or the first worktree's owner).
+                  const owner =
+                    projects.find((p) => p.path === selectedProject?.path) ??
+                    projects.find((p) => p.path === worktrees[0].project) ??
+                    projects[0];
+                  if (owner) {
+                    const context = worktrees
+                      .map(
+                        (w) =>
+                          `- ${w.project_name} (${w.project}): branch ${w.branch || "(detached)"}, path ${w.path}, ${
+                            w.dirty ? "DIRTY (uncommitted changes)" : "clean"
+                          }`,
+                      )
+                      .join("\n");
+                    runAgentTask(owner, "worktrees", context);
+                  }
+                }}
+              >
+                <Sparkles size={13} />
+                {agentBusy?.endsWith(":worktrees") ? "Asking…" : "Ask agent which to remove"}
+              </button>
+            </span>
+          ) : undefined
+        }
+      >
+        {wtLoading ? (
+          <div className="flex items-center gap-2 py-1">
+            <Spinner size={12} />
+            <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+          </div>
+        ) : !worktrees || worktrees.length === 0 ? (
+          <p className="text-dim text-[14px] py-1">
+            No extra worktrees. Create one from a project's context panel (right side, Worktrees).
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {worktrees.map((w) => (
+              <li key={w.path} className="flex items-center gap-2 py-1 min-w-0">
+                <GitBranch size={14} className="text-faint shrink-0" />
+                <span className="mono text-[13px] text-text2 shrink-0">{w.branch || w.path}</span>
+                <span className="text-[13px] text-faint truncate min-w-0">{w.project_name}</span>
+                {w.dirty && (
+                  <span className="w-2 h-2 rounded-full bg-warn shrink-0" title="uncommitted changes" />
+                )}
+                <span className="ml-auto flex items-center gap-1 shrink-0">
+                  <button className={btn} title="Start a shell session in this worktree" onClick={() => openSession(w.path)}>
+                    <TerminalSquare size={12} /> Shell
+                  </button>
+                  <button
+                    className={btn}
+                    title="Show in project (Diff)"
+                    onClick={() => {
+                      const owner = projects.find((p) => p.path === w.project);
+                      if (owner) selectProject(owner);
+                      setFocusTab("diff");
+                    }}
+                  >
+                    <ExternalLink size={12} />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {worktrees && worktrees.length > 0 && (
+          <p className="text-[12px] text-dim mt-3">
+            <span className="text-muted">Ask agent which to remove</span> opens a session with a
+            prompt to review the worktrees and propose which are outdated to remove and which to
+            keep (it won't remove anything without your go-ahead).
+          </p>
+        )}
+      </BentoCard>
 
       {/* Stacks */}
-      {section === "stacks" && (
+      <BentoCard title="Stacks" className="min-w-0" loading={scanLoading}>
         <div>
           {stacks.rows.length === 0 ? (
             <p className="text-dim text-[14px] py-1">No stacks detected.</p>
@@ -402,20 +492,7 @@ export function HomeOverview({
             </>
           )}
         </div>
-      )}
-
-      {/* Small helper dot legend under attention */}
-      {section === "attention" && attention.length > 0 && (
-        <p className="text-[12px] text-dim mt-3 flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <AlertTriangle size={12} className="text-warn" /> dirty
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <HistoryIcon size={12} className="text-ok" /> ahead
-          </span>
-          <span className="text-faint">— push or pull straight from Home</span>
-        </p>
-      )}
-    </div>
+      </BentoCard>
+    </>
   );
 }

@@ -519,10 +519,8 @@ export function Home() {
           </BentoCard>
         )}
 
-        {/* Overview — big statistics card: stats, needs attention, activity, worktrees, stacks */}
-        <div className="md:col-span-2 min-w-0">
-          <HomeOverview projects={projects} onStackFilter={setStackFilter} />
-        </div>
+        {/* Overview cards: stat tiles · Needs attention · Recent activity · Worktrees · Stacks */}
+        <HomeOverview projects={projects} onStackFilter={setStackFilter} scanLoading={scanLoading} />
 
         {/* Quick actions — pinned commands run as shell sessions */}
         <BentoCard title="Quick actions" className="md:col-span-2" loading={scanLoading}>

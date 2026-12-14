@@ -98,6 +98,13 @@ export interface CommandPreset {
   command: string;
 }
 
+export interface AgentTaskResult {
+  session_id: number;
+  agent: string;
+  cwd: string;
+  prompt: string;
+}
+
 export interface TicketResult {
   tracker: string;
   id: string;
@@ -232,6 +239,18 @@ export const api = {
     invoke<void>("set_integration", { name, enabled }),
   beginWorkPlan: (repoPath: string, number: string) =>
     invoke<BeginWorkResult>("begin_work_plan", { repoPath, number }),
+  agentTask: (
+    cwd: string,
+    kind: "ask" | "decide" | "worktrees",
+    rootKey?: string,
+    context?: string,
+  ) =>
+    invoke<AgentTaskResult>("agent_task", {
+      cwd,
+      kind,
+      rootKey: rootKey ?? null,
+      context: context ?? null,
+    }),
   planWork: (repoPath: string, prompt: string, ticket?: string, rootKey?: string) =>
     invoke<PlanWorkResult>("plan_work", {
       repoPath,
