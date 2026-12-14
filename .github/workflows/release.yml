@@ -271,15 +271,15 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
-          # Signature for the one file matching the glob (contents of the .sig).
-          sig() { find artifacts -name "$1" | head -1 | xargs cat | tr -d '\n'; }
+          # Signature for the one file matching the -path glob (contents of the .sig).
+          sig() { find artifacts -path "$1" | head -1 | xargs cat | tr -d '\n'; }
 
-          mac_arm_sig="$(sig 'harbor-${VERSION}-aarch64-darwin*/*.app.tar.gz.sig')"
-          mac_x64_sig="$(sig '*x86_64-darwin*/*.app.tar.gz.sig')"
-          win_x64_sig="$(sig '*x86_64-windows*/*-setup.exe.sig')"
-          win_arm_sig="$(sig '*aarch64-windows*/*-setup.exe.sig')"
-          linux_x64_sig="$(sig '*x86_64-linux*/*.AppImage.sig')"
-          linux_arm_sig="$(sig '*aarch64-linux*/*.AppImage.sig')"
+          mac_arm_sig="$(sig "artifacts/harbor-${VERSION}-aarch64-darwin/*/*.app.tar.gz.sig")"
+          mac_x64_sig="$(sig "artifacts/harbor-${VERSION}-x86_64-darwin/*/*.app.tar.gz.sig")"
+          win_x64_sig="$(sig "artifacts/harbor-${VERSION}-x86_64-windows/*/*-setup.exe.sig")"
+          win_arm_sig="$(sig "artifacts/harbor-${VERSION}-aarch64-windows/*/*-setup.exe.sig")"
+          linux_x64_sig="$(sig "artifacts/harbor-${VERSION}-x86_64-linux/*/*.AppImage.sig")"
+          linux_arm_sig="$(sig "artifacts/harbor-${VERSION}-aarch64-linux/*/*.AppImage.sig")"
 
           for s in "$mac_arm_sig" "$mac_x64_sig" "$win_x64_sig" "$win_arm_sig" "$linux_x64_sig" "$linux_arm_sig"; do
             if [ -z "$s" ]; then
