@@ -32,7 +32,10 @@ export default function App() {
       if (e.key === "Escape") setMode("home");
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
         const st = useHarbor.getState();
-        if (st.selectedProject) {
+        // When Sessions is already mounted it handles ⌘T itself (so the new
+        // tab can be inserted right after the active one).
+        const sessionsMounted = st.mode === "focus" && st.focusTab === "sessions";
+        if (st.selectedProject && !sessionsMounted) {
           e.preventDefault();
           st.setMode("focus");
           st.setFocusTab("sessions");

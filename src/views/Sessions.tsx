@@ -27,6 +27,12 @@ export function Sessions() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Explicit tab order (session ids). New sessions are inserted right after the
+  // active tab; unknown sessions (spawned elsewhere, e.g. Plan) append at the end.
+  const [order, setOrder] = useState<number[]>([]);
+  // Where the next spawned session should be placed: id of the tab it
+  // should follow (-1 = at the end, 0 = at the very front).
+  const insertAfterRef = useRef<number | null>(null);
 
   const cwd = selectedProject?.path ?? null;
 
@@ -105,15 +111,49 @@ export function Sessions() {
     return () => window.removeEventListener("mousedown", onDown);
   }, [menuOpen]);
 
-  const active = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? null;
+  // Ordered tabs: explicit order first (filtered to existing), then any
+  // remaining tabs (in arrival order) at the end.
+  const orderedTabs: SessionTab[] = useMemo(() => {
+    const byId = new Map(tabs.map((t) => [t.id, t]));
+    const out: SessionTab[] = [];
+    for (const id of order) {
+      const t = byId.get(id);
+      if (t) {
+        out.push(t);
+        byId.delete(id);
+      }
+    }
+    for (const t of tabs) if (byId.has(t.id)) out.push(t);
+    return out;
+  }, [tabs, order]);
+
+  // Append sessions we haven't seen yet (e.g. spawned from Plan) to the end of
+  // the order. Closed ids are kept in `order` (inert — `orderedTabs` ignores
+  // them) so a session inserted by `spawn` isn't dropped in the window between
+  // `setOrder` and the next `list_sessions` refresh.
+  useEffect(() => {
+    const added = tabs.map((t) => t.id).filter((id) => !order.includes(id));
+    if (added.length > 0) setOrder([...order, ...added]);
+  }, [tabs, order]);
+
+  const active = orderedTabs.find((t) => t.id === activeId) ?? orderedTabs[0] ?? null;
 
   const spawn = async (cli: string, args: string[]) => {
     if (!cwd) return;
     setBusy(true);
     setErr(null);
     setMenuOpen(false);
+    // Insert the new tab directly to the right of the active one.
+    insertAfterRef.current = active?.id ?? null;
     try {
       const id = await api.spawnAgent(cli, cwd, args);
+      setOrder((prev) => {
+        if (prev.includes(id)) return prev;
+        const after = insertAfterRef.current;
+        const at = after == null ? -1 : prev.indexOf(after);
+        if (at === -1) return [...prev, id];
+        return [...prev.slice(0, at + 1), id, ...prev.slice(at + 1)];
+      });
       await qc.invalidateQueries({ queryKey: ["sessions"] });
       setActiveId(id);
       setFocusSessionId(id);
@@ -128,7 +168,9 @@ export function Sessions() {
     await api.killSession(id).catch(() => {});
     qc.invalidateQueries({ queryKey: ["sessions"] });
     if (activeId === id) {
-      const next = tabs.find((t) => t.id !== id);
+      // Activate the neighbour that takes this tab's slot (prefer the right one).
+      const idx = orderedTabs.findIndex((t) => t.id === id);
+      const next = orderedTabs[idx + 1] ?? orderedTabs[idx - 1];
       setActiveId(next?.id ?? null);
     }
   };
@@ -173,7 +215,7 @@ export function Sessions() {
       {/* Session tab bar (outer is relative so the + menu can overflow the scroll area) */}
       <div className="relative z-30 shrink-0 border-b border-border bg-panel/60">
       <div className="flex items-center gap-1 px-2 py-1 pr-20 overflow-x-auto overflow-y-hidden">
-        {tabs.map((t) => (
+        {orderedTabs.map((t) => (
           <button
             key={t.id}
             className={`group inline-flex items-center gap-1.5 px-2 py-1 rounded-sm shrink-0 text-[11px] transition-colors ${
