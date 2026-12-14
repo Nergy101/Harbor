@@ -20,7 +20,7 @@ const TRACKERS = ["linear", "azure-devops", "github"];
 const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
 
 const selectCls =
-  "bg-panel2 border border-border rounded-sm text-[10.5px] text-muted px-1.5 py-0.5 hover:border-border-strong outline-none";
+  "bg-panel2 border border-border rounded-sm text-[13px] text-muted px-2 py-1 hover:border-border-strong outline-none";
 
 function ProjectRow({
   p,
@@ -38,24 +38,24 @@ function ProjectRow({
   return (
     <div className="flex items-center gap-1.5 group min-w-0">
       <button
-        className="p-0.5 rounded-sm text-faint hover:text-warn transition-colors shrink-0"
+        className="p-1 rounded-sm text-faint hover:text-warn transition-colors shrink-0"
         title={bookmarked ? "Remove bookmark" : "Bookmark project"}
         onClick={(e) => {
           e.stopPropagation();
           onToggleBookmark();
         }}
       >
-        <Star size={11} className={bookmarked ? "fill-warn text-warn" : ""} />
+        <Star size={14} className={bookmarked ? "fill-warn text-warn" : ""} />
       </button>
       <button
-        className="flex items-center gap-1.5 flex-1 min-w-0 text-left px-1.5 py-1 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+        className="flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
         onClick={onOpen}
       >
-        <AgentLogo agent={agent} size={13} className="shrink-0" />
-        <span className="text-[12px] text-text2 truncate">{p.name}</span>
-        {p.dirty && <span className="w-1.5 h-1.5 rounded-full bg-warn shrink-0" />}
-        <span className="mono text-[10px] text-faint truncate flex items-center gap-1 ml-auto">
-          <GitBranch size={10} />
+        <AgentLogo agent={agent} size={16} className="shrink-0" />
+        <span className="text-[14.5px] text-text2 truncate">{p.name}</span>
+        {p.dirty && <span className="w-2 h-2 rounded-full bg-warn shrink-0" />}
+        <span className="mono text-[12.5px] text-faint truncate flex items-center gap-1 ml-auto">
+          <GitBranch size={12} />
           {p.branch ?? "—"}
         </span>
       </button>
@@ -77,7 +77,7 @@ function ArgsInput({
   useEffect(() => setDraft(value), [value]);
   return (
     <input
-      className="bg-panel2 border border-border rounded-sm text-[10.5px] text-muted px-1.5 py-0.5 hover:border-border-strong focus:border-accent/50 outline-none w-[110px] mono"
+      className="bg-panel2 border border-border rounded-sm text-[13px] text-muted px-2 py-1 hover:border-border-strong focus:border-accent/50 outline-none w-[130px] mono"
       value={draft}
       placeholder={agent ? "agent args…" : "args"}
       title="Extra CLI args passed to this folder's agent (e.g. --model opus)"
@@ -212,13 +212,13 @@ export function Home() {
           className="md:col-span-2 min-w-0"
           loading={scanLoading || bookmarksLoading}
           action={
-            <span className="text-[10.5px] text-dim">
+            <span className="text-[12.5px] text-dim">
               {bookmarked.length} of {projects.length} projects
             </span>
           }
         >
           {scanLoading || bookmarksLoading ? (
-            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="flex items-center gap-2 px-1.5 py-1">
                   <Spinner size={11} />
@@ -227,11 +227,11 @@ export function Home() {
               ))}
             </div>
           ) : bookmarked.length === 0 ? (
-            <p className="text-dim text-[12px] py-1">
+            <p className="text-dim text-[14px] py-1">
               Star a project in Folders to pin it here for quick access.
             </p>
           ) : (
-            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
               {bookmarked.map((p) => (
                 <ProjectRow
                   key={p.path}
@@ -272,7 +272,7 @@ export function Home() {
             </ul>
           ) : rootEntries.length === 0 ? (
             <div className="py-2 flex flex-col items-start gap-2">
-              <p className="text-dim text-[12px]">
+              <p className="text-dim text-[14px]">
                 No folders yet — add a directory that contains git projects.
               </p>
               <AddRootButton />
@@ -285,7 +285,7 @@ export function Home() {
                 const shown = showAll ? list : list.slice(0, 8);
                 return (
                   <li key={key} className="rounded-sm border border-border/70 bg-panel2/40">
-                    <div className="flex items-center gap-2 px-2 py-1.5 flex-wrap">
+                    <div className="flex items-center gap-2 px-2.5 py-2 flex-wrap">
                       <button
                         className="flex items-center gap-1.5 text-left min-w-0"
                         onClick={() =>
@@ -293,17 +293,17 @@ export function Home() {
                         }
                       >
                         <ChevronRight
-                          size={12}
+                          size={14}
                           className={`text-faint transition-transform ${open ? "rotate-90" : ""}`}
                         />
-                        <AgentLogo agent={agentForRoot(cfg, abs)} size={14} className="shrink-0" />
-                        <span className="mono text-[12px] text-text2 truncate">{key}</span>
-                        <span className="text-faint text-[10.5px]">
+                        <AgentLogo agent={agentForRoot(cfg, abs)} size={16} className="shrink-0" />
+                        <span className="mono text-[14.5px] text-text2 truncate">{key}</span>
+                        <span className="text-faint text-[13px]">
                           {list.length} {list.length === 1 ? "project" : "projects"}
                         </span>
                       </button>
                       <span className="ml-auto flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10px] uppercase tracking-wide text-faint hidden min-[700px]:inline">
+                        <span className="text-[12px] uppercase tracking-wide text-faint hidden min-[700px]:inline">
                           tracker
                         </span>
                         <select
@@ -322,7 +322,7 @@ export function Home() {
                           ))}
                         </select>
                         <span className="inline-flex items-center gap-1.5">
-                          <AgentLogo agent={config?.agent} size={14} />
+                          <AgentLogo agent={config?.agent} size={16} />
                           <select
                             className={selectCls}
                             value={config?.agent ?? ""}
@@ -351,9 +351,9 @@ export function Home() {
                     {open && (
                       <div className="px-2 pb-2 pt-0.5">
                         {list.length === 0 ? (
-                          <p className="text-dim text-[11px] px-1">No git projects in this folder.</p>
+                          <p className="text-dim text-[13px] px-1">No git projects in this folder.</p>
                         ) : (
-                          <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-2 gap-y-0.5">
+                          <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-2 gap-y-1">
                             {shown.map((p) => (
                               <ProjectRow
                                 key={p.path}
@@ -368,12 +368,12 @@ export function Home() {
                         )}
                         {list.length > 8 && (
                           <button
-                            className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
+                            className="mt-2 inline-flex items-center gap-1.5 text-[13.5px] text-accent hover:underline"
                             onClick={() =>
                               setExpandedList((e) => ({ ...e, [key]: !showAll }))
                             }
                           >
-                            <Settings2 size={11} />
+                            <Settings2 size={13} />
                             {showAll ? "Show fewer" : `Show all ${list.length}`}
                           </button>
                         )}
@@ -384,7 +384,7 @@ export function Home() {
               })}
             </ul>
           )}
-          <p className="text-[10.5px] text-dim mt-2">
+          <p className="text-[13px] text-dim mt-3">
             Per-folder tracker + planning agent — also editable in Settings (⌘,). Changes apply
             immediately.
           </p>
@@ -394,7 +394,7 @@ export function Home() {
           title="Agents"
           loading={sessionsLoading || sessionsFetching}
           action={
-            <span className="text-[10.5px] text-dim">
+            <span className="text-[12.5px] text-dim">
               {(sessions ?? []).filter((s) => isAgentCli(s.cli)).length} agent · {(sessions ?? []).length} session
               {(sessions ?? []).length === 1 ? "" : "s"}
             </span>
@@ -410,7 +410,7 @@ export function Home() {
               ))}
             </ul>
           ) : (sessions ?? []).filter(isRunningAgent).length === 0 ? (
-            <p className="text-dim text-[12px]">
+            <p className="text-dim text-[14px]">
               No agents running.
               {(sessions ?? []).length > 0 && (
                 <span className="text-faint">
@@ -429,21 +429,21 @@ export function Home() {
                 const project =
                   projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
                 return (
-                  <li key={s.id} className="flex items-center gap-2 text-[12px] text-muted group">
+                  <li key={s.id} className="flex items-center gap-2 text-[14px] text-muted group py-1">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      className={`w-2 h-2 rounded-full shrink-0 ${
                         s.status === "running" ? "bg-ok" : "bg-dim"
                       }`}
                     />
-                    <AgentLogo agent={s.cli} size={13} className="shrink-0" />
-                    <span className="mono text-[11px] shrink-0">{s.cli}</span>
+                    <AgentLogo agent={s.cli} size={16} className="shrink-0" />
+                    <span className="mono text-[13.5px] shrink-0">{s.cli}</span>
                     <span className="text-faint truncate min-w-0">
                       {project?.name ?? s.cwd}
                     </span>
                     <span className="ml-auto flex items-center gap-1 shrink-0">
                       {project && (
                         <button
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10.5px] text-muted hover:text-accent hover:bg-panel2 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-border text-[13px] text-muted hover:text-accent hover:border-accent/40 hover:bg-panel2 transition-colors"
                           title="Go into this session's transcript"
                           onClick={() => {
                             selectProject(project);
@@ -452,20 +452,20 @@ export function Home() {
                             setMode("focus");
                           }}
                         >
-                          <ArrowRight size={11} />
+                          <ArrowRight size={13} />
                           Go into
                         </button>
                       )}
                       {s.status === "running" && (
                         <button
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10.5px] text-faint hover:text-danger hover:bg-panel2 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-border text-[13px] text-faint hover:text-danger hover:border-danger/40 hover:bg-panel2 transition-colors"
                           title="Stop this session"
                           onClick={() => {
                             api.killSession(s.id).catch(() => {});
                             qc.invalidateQueries({ queryKey: ["sessions"] });
                           }}
                         >
-                          <Square size={10} />
+                          <Square size={12} />
                           Stop
                         </button>
                       )}
@@ -477,63 +477,56 @@ export function Home() {
           )}
         </BentoCard>
 
-        <BentoCard title="Board mini" loading={boardsLoading || boardsFetching}>
-          {boardsLoading ? (
-            <div className="flex items-center gap-2 py-1">
-              <Spinner size={11} />
-              <div className="h-2.5 w-32 rounded bg-panel2 animate-pulse" />
-            </div>
-          ) : !cfg?.integrations?.swrm ? (
-            <p className="text-dim text-[12px]">
-              swrm (swarmboard) integration is off.{" "}
-              <button
-                className="text-accent hover:underline"
-                onClick={() => useHarbor.getState().setSettingsOpen(true)}
-              >
-                Enable in Settings
-              </button>
-            </p>
-          ) : (boards ?? []).length === 0 ? (
-            <p className="text-dim text-[12px]">No swrm boards registered.</p>
-          ) : (
-            <ul className="space-y-1">
-              {(boards ?? []).slice(0, 5).map((b) => (
-                <li key={b.path} className="flex items-center gap-2 text-[12px] text-muted">
-                  <Zap size={11} className="text-accent" />
-                  <span className="truncate">{b.name}</span>
-                  <span className="text-faint ml-auto">{b.cards.length} cards</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </BentoCard>
+        {/* Board mini — only shown when the optional swrm integration is on */}
+        {(cfgLoading || cfg?.integrations?.swrm) && (
+          <BentoCard title="Board mini" loading={boardsLoading || boardsFetching}>
+            {boardsLoading || cfgLoading ? (
+              <div className="flex items-center gap-2 py-1">
+                <Spinner size={11} />
+                <div className="h-2.5 w-32 rounded bg-panel2 animate-pulse" />
+              </div>
+            ) : (boards ?? []).length === 0 ? (
+              <p className="text-dim text-[14px]">No swrm boards registered.</p>
+            ) : (
+              <ul className="space-y-1">
+                {(boards ?? []).slice(0, 5).map((b) => (
+                  <li key={b.path} className="flex items-center gap-2 text-[14px] text-muted py-1">
+                    <Zap size={14} className="text-accent" />
+                    <span className="truncate">{b.name}</span>
+                    <span className="text-faint ml-auto">{b.cards.length} cards</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </BentoCard>
+        )}
 
         <BentoCard
           title="Stats"
           className="md:col-span-2"
           loading={scanFetching || sessionsFetching || boardsFetching}
         >
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12px]">
+          <div className="flex flex-wrap gap-x-10 gap-y-3 text-[14px]">
             <div>
-              <div className="mono text-lg text-text">{projects.length}</div>
-              <div className="text-faint text-[10.5px] uppercase">projects</div>
+              <div className="mono text-2xl text-text">{projects.length}</div>
+              <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">projects</div>
             </div>
             <div>
-              <div className="mono text-lg text-text">{(sessions ?? []).length}</div>
-              <div className="text-faint text-[10.5px] uppercase">sessions</div>
+              <div className="mono text-2xl text-text">{(sessions ?? []).length}</div>
+              <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">sessions</div>
             </div>
             <div>
-              <div className="mono text-lg text-text">
+              <div className="mono text-2xl text-text">
                 {(sessions ?? []).filter(isRunningAgent).length}
               </div>
-              <div className="text-faint text-[10.5px] uppercase">agents</div>
+              <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">agents</div>
             </div>
             {cfg?.integrations?.swrm && (
               <div>
-                <div className="mono text-lg text-text">
+                <div className="mono text-2xl text-text">
                   {(boards ?? []).reduce((a, b) => a + b.cards.length, 0)}
                 </div>
-                <div className="text-faint text-[10.5px] uppercase">swrm cards</div>
+                <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">swrm cards</div>
               </div>
             )}
           </div>

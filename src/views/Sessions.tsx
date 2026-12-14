@@ -386,7 +386,7 @@ export function Sessions() {
 
   if (!selectedProject) {
     return (
-      <div className="h-full flex items-center justify-center text-dim text-[12px] p-4">
+      <div className="h-full flex items-center justify-center text-dim text-[14px] p-4">
         Select a project to open sessions.
       </div>
     );
@@ -402,7 +402,7 @@ export function Sessions() {
         {orderedTabs.map((t, i) => (
           <button
             key={t.id}
-            className={`group inline-flex items-center gap-1.5 px-2 py-1 rounded-sm shrink-0 text-[11px] transition-colors ${
+            className={`group inline-flex items-center gap-1.5 px-2 py-1 rounded-sm shrink-0 text-[13px] transition-colors ${
               t.id === active?.id
                 ? "bg-panel2 text-text border border-border-strong"
                 : "text-muted hover:text-text hover:bg-panel2/60 border border-transparent"
@@ -411,7 +411,7 @@ export function Sessions() {
             onClick={() => setActiveId(t.id)}
           >
             {i < 9 && (
-              <span className="mono text-[9.5px] text-faint tabular-nums">{i + 1}</span>
+              <span className="mono text-[11px] text-faint tabular-nums">{i + 1}</span>
             )}
             <span
               className={`w-1.5 h-1.5 rounded-full ${
@@ -441,7 +441,7 @@ export function Sessions() {
         {/* History (reopen / fork last session) */}
         <div className="absolute right-[72px] top-1/2 -translate-y-1/2" ref={historyRef}>
           <button
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[13px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
             disabled={busy}
             onClick={() => {
               setMenuOpen(false);
@@ -456,7 +456,7 @@ export function Sessions() {
           {historyOpen && (
             <div className="absolute right-0 top-full mt-1 z-20 w-[280px] max-h-[300px] overflow-y-auto card p-1 shadow-lg shadow-black/40">
               {!history || history.length === 0 ? (
-                <div className="px-2 py-2 text-[11px] text-dim">No previous sessions in this project.</div>
+                <div className="px-2 py-2 text-[13px] text-dim">No previous sessions in this project.</div>
               ) : (
                 history.slice(0, 20).map((h, i) => (
                   <div
@@ -464,8 +464,8 @@ export function Sessions() {
                     className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm hover:bg-panel2"
                   >
                     <AgentLogo agent={h.cli} size={13} />
-                    <span className="mono text-[11px] text-text2 shrink-0">{h.cli}</span>
-                    <span className="truncate text-[10.5px] text-faint min-w-0" title={h.goal ?? h.cwd}>
+                    <span className="mono text-[13px] text-text2 shrink-0">{h.cli}</span>
+                    <span className="truncate text-[12.5px] text-faint min-w-0" title={h.goal ?? h.cwd}>
                       {h.goal ?? h.cwd}
                     </span>
                     <span className="ml-auto flex items-center gap-0.5 shrink-0">
@@ -478,7 +478,7 @@ export function Sessions() {
                           <RotateCcw size={11} />
                         </button>
                       ) : (
-                        <span className="text-[9.5px] text-dim">shell</span>
+                        <span className="text-[11px] text-dim">shell</span>
                       )}
                       {h.cli.includes("claude") && (
                         <button
@@ -499,7 +499,7 @@ export function Sessions() {
         {/* + New session */}
         <div className="absolute right-2 top-1/2 -translate-y-1/2 group/new" ref={menuRef}>
           <button
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[13px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
             disabled={busy}
             onClick={() => setMenuOpen((o) => !o)}
             title="New shell session (⌘T)"
@@ -514,46 +514,46 @@ export function Sessions() {
             }`}
           >
               <button
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13.5px] text-muted hover:text-text hover:bg-panel2 text-left"
                 onClick={() => spawn("zsh", ["-l"])}
               >
                 <TerminalSquare size={13} className="text-faint" />
                 Shell
-                <span className="ml-auto mono text-[10px] text-faint">zsh</span>
+                <span className="ml-auto mono text-[12px] text-faint">zsh</span>
               </button>
               <button
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13.5px] text-muted hover:text-text hover:bg-panel2 text-left"
                 onClick={() => spawn(configuredAgent, [])}
               >
                 <AgentLogo agent={configuredAgent} size={13} />
                 Agent
-                <span className="ml-auto mono text-[10px] text-faint">{configuredAgent}</span>
+                <span className="ml-auto mono text-[12px] text-faint">{configuredAgent}</span>
               </button>
               {configuredAgent !== "claude" && (
                 <button
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13.5px] text-muted hover:text-text hover:bg-panel2 text-left"
                   onClick={() => spawn("claude", [])}
                 >
                   <AgentLogo agent="claude" size={13} />
                   Agent
-                  <span className="ml-auto mono text-[10px] text-faint">claude</span>
+                  <span className="ml-auto mono text-[12px] text-faint">claude</span>
                 </button>
               )}
               {configuredAgent !== "vibe" && (
                 <button
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[11.5px] text-muted hover:text-text hover:bg-panel2 text-left"
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13.5px] text-muted hover:text-text hover:bg-panel2 text-left"
                   onClick={() => spawn("vibe", [])}
                 >
                   <AgentLogo agent="vibe" size={13} />
                   Agent
-                  <span className="ml-auto mono text-[10px] text-faint">vibe</span>
+                  <span className="ml-auto mono text-[12px] text-faint">vibe</span>
                 </button>
               )}
           </div>
         </div>
       </div>
 
-      {err && <div className="px-2.5 py-1 text-danger text-[10.5px] border-b border-border">{err}</div>}
+      {err && <div className="px-2.5 py-1 text-danger text-[12.5px] border-b border-border">{err}</div>}
 
       {/* Terminals — every tab stays mounted (hidden when inactive) so each
           xterm keeps its scrollback when switching tabs. */}
@@ -569,18 +569,18 @@ export function Sessions() {
             </div>
           ))}
         {!active && (
-          <div className="h-full flex flex-col items-center justify-center gap-2 text-dim text-[12px] p-4 text-center">
+          <div className="h-full flex flex-col items-center justify-center gap-2 text-dim text-[14px] p-4 text-center">
             <span>No sessions in {selectedProject.name} yet.</span>
             <div className="flex items-center gap-2">
               <button
-                className="btn-ghost !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1"
+                className="btn-ghost !py-1 !px-2.5 text-[13px] inline-flex items-center gap-1"
                 onClick={() => spawn(configuredAgent, [])}
               >
                 <AgentLogo agent={configuredAgent} size={12} />
                 Start {configuredAgent}
               </button>
               <button
-                className="btn-ghost !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1"
+                className="btn-ghost !py-1 !px-2.5 text-[13px] inline-flex items-center gap-1"
                 onClick={() => spawn("zsh", ["-l"])}
                 title="New shell session (⌘T)"
               >
@@ -589,7 +589,7 @@ export function Sessions() {
               </button>
               {history && history.length > 0 && (
                 <button
-                  className="btn-ghost !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1"
+                  className="btn-ghost !py-1 !px-2.5 text-[13px] inline-flex items-center gap-1"
                   onClick={() => resume(history[0].cli, false)}
                 >
                   <RotateCcw size={12} />
@@ -597,7 +597,7 @@ export function Sessions() {
                 </button>
               )}
               <button
-                className="btn-ghost !py-1 !px-2.5 text-[11px]"
+                className="btn-ghost !py-1 !px-2.5 text-[13px]"
                 onClick={() => setFocusTab("plan")}
               >
                 Plan…

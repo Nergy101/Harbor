@@ -25,41 +25,41 @@ export function Navigator() {
   }, {});
 
   return (
-    <div className="h-full overflow-y-auto p-2 text-[12px]">
+    <div className="h-full overflow-y-auto p-2 text-[14px]">
       {Object.entries(byRoot).map(([root, projs]) => (
         <div key={root} className="mb-1">
           <button
-            className="flex items-center gap-1 w-full text-left px-1.5 py-1 rounded-sm text-faint hover:text-text hover:bg-panel transition-colors"
+            className="flex items-center gap-1.5 w-full text-left px-2 py-1.5 rounded-sm text-faint hover:text-text hover:bg-panel transition-colors"
             onClick={() => setExpanded((e) => ({ ...e, [root]: !e[root] }))}
           >
             <ChevronRight
-              size={12}
+              size={14}
               className={`transition-transform ${expanded[root] ? "rotate-90" : ""}`}
             />
-            <AgentLogo agent={agentForRoot(cfg, root)} size={13} />
-            <span className="mono text-[11px] truncate">{root}</span>
+            <AgentLogo agent={agentForRoot(cfg, root)} size={15} />
+            <span className="mono text-[13.5px] truncate">{root}</span>
           </button>
           {(expanded[root] ?? true) &&
             projs.map((p) => (
               <div key={p.path}>
                 <button
-                  className={`flex items-center gap-1.5 w-full text-left px-3 py-1 rounded-sm ml-1 hover:bg-panel transition-colors ${
+                  className={`flex items-center gap-2 w-full text-left px-3 py-1.5 rounded-sm ml-1 hover:bg-panel transition-colors ${
                     selectedProject?.path === p.path ? "bg-panel2 text-text" : "text-muted"
                   }`}
                   onClick={() => selectProject(p)}
                 >
-                  <AgentLogo agent={agentForProject(cfg, p)} size={13} className="shrink-0" />
-                  <span className="truncate">{p.name}</span>
-                  {p.dirty && <span className="w-1.5 h-1.5 rounded-full bg-warn shrink-0" />}
+                  <AgentLogo agent={agentForProject(cfg, p)} size={15} className="shrink-0" />
+                  <span className="truncate text-[14px]">{p.name}</span>
+                  {p.dirty && <span className="w-2 h-2 rounded-full bg-warn shrink-0" />}
                 </button>
                 {selectedProject?.path === p.path &&
                   (worktrees ?? []).map((w) => (
                     <div
                       key={w.path}
-                      className="flex items-center gap-1.5 ml-6 px-3 py-0.5 text-faint"
+                      className="flex items-center gap-1.5 ml-6 px-3 py-1 text-faint"
                     >
-                      <GitBranch size={11} />
-                      <span className="mono text-[11px] truncate">{w.branch}</span>
+                      <GitBranch size={12} />
+                      <span className="mono text-[13px] truncate">{w.branch}</span>
                     </div>
                   ))}
               </div>
@@ -68,7 +68,7 @@ export function Navigator() {
       ))}
       {projects.length === 0 && (
         <div className="px-2 py-4 flex flex-col items-start gap-2">
-          <p className="text-dim text-[11px]">No projects found.</p>
+          <p className="text-dim text-[13px]">No projects found.</p>
           <AddRootButton />
         </div>
       )}

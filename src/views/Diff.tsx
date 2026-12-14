@@ -26,7 +26,7 @@ function statusMeta(s: string) {
 function HunkLines({ hunk }: { hunk: { header: string; lines: string[] } }) {
   return (
     <div className="border border-border/70 rounded-sm overflow-hidden mb-2">
-      <div className="px-2 py-1 bg-panel2/70 mono text-[10.5px] text-accent">{hunk.header}</div>
+      <div className="px-2 py-1 bg-panel2/70 mono text-[12.5px] text-accent">{hunk.header}</div>
       <div className="overflow-x-auto">
         {hunk.lines.map((l, i) => {
           const cls =
@@ -38,7 +38,7 @@ function HunkLines({ hunk }: { hunk: { header: string; lines: string[] } }) {
               ? "text-faint"
               : "text-muted";
           return (
-            <div key={i} className={`mono text-[11px] leading-[1.45] px-2 whitespace-pre ${cls}`}>
+            <div key={i} className={`mono text-[13px] leading-[1.45] px-2 whitespace-pre ${cls}`}>
               {l || " "}
             </div>
           );
@@ -94,7 +94,7 @@ export function Diff() {
 
   if (!selectedProject) {
     return (
-      <div className="h-full flex items-center justify-center text-dim text-[12px] p-4">
+      <div className="h-full flex items-center justify-center text-dim text-[14px] p-4">
         Select a project to see its diff.
       </div>
     );
@@ -106,11 +106,11 @@ export function Diff() {
   return (
     <div className="h-full flex flex-col min-h-0">
       {/* Header strip */}
-      <div className="flex items-center gap-2 px-2.5 py-1.5 border-b border-border text-[11px] shrink-0">
+      <div className="flex items-center gap-2 px-2.5 py-1.5 border-b border-border text-[13px] shrink-0">
         <GitCompare size={12} className="text-accent" />
         <span className="text-faint">base</span>
         <select
-          className="bg-panel2 border border-border rounded-sm text-[10.5px] text-muted px-1.5 py-0.5 outline-none hover:border-border-strong"
+          className="bg-panel2 border border-border rounded-sm text-[12.5px] text-muted px-1.5 py-0.5 outline-none hover:border-border-strong"
           value={baseOverride ?? ""}
           onChange={(e) => setBaseOverride(e.target.value || null)}
           title="Diff base — merge-base with a mainline branch, or HEAD for the working tree"
@@ -133,18 +133,18 @@ export function Diff() {
           title="Refresh"
         >
           {isFetching ? <Spinner size={11} /> : <RefreshCw size={11} />}
-          <span className="text-[10.5px]">refresh</span>
+          <span className="text-[12.5px]">refresh</span>
         </button>
       </div>
 
       {isLoading ? (
-        <div className="flex-1 flex items-center justify-center gap-2 text-dim text-[12px]">
+        <div className="flex-1 flex items-center justify-center gap-2 text-dim text-[14px]">
           <Spinner size={13} /> Loading diff…
         </div>
       ) : error ? (
-        <div className="p-3 text-danger text-[11.5px]">{String(error)}</div>
+        <div className="p-3 text-danger text-[13.5px]">{String(error)}</div>
       ) : files.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-dim text-[12px]">
+        <div className="flex-1 flex items-center justify-center text-dim text-[14px]">
           No changes{diff?.base && diff.base !== "HEAD" ? ` against ${diff.base}` : ""} — working
           tree is clean.
         </div>
@@ -158,16 +158,16 @@ export function Diff() {
               return (
                 <button
                   key={f.path}
-                  className={`w-full flex items-center gap-1.5 px-2 py-1 text-left text-[11px] transition-colors ${
+                  className={`w-full flex items-center gap-1.5 px-2 py-1 text-left text-[13px] transition-colors ${
                     active ? "bg-panel2 text-text" : "text-muted hover:bg-panel2/50 hover:text-text"
                   }`}
                   title={`${m.label}: ${f.path}${f.old_path ? ` (was ${f.old_path})` : ""}`}
                   onClick={() => setSelected(f.path)}
                 >
-                  <span className={`mono text-[10px] w-3 shrink-0 ${m.cls}`}>{m.letter}</span>
+                  <span className={`mono text-[12px] w-3 shrink-0 ${m.cls}`}>{m.letter}</span>
                   <span className="mono truncate flex-1 min-w-0">{f.path}</span>
-                  <span className="mono text-[10px] text-ok shrink-0">{f.additions ? `+${f.additions}` : ""}</span>
-                  <span className="mono text-[10px] text-danger shrink-0">
+                  <span className="mono text-[12px] text-ok shrink-0">{f.additions ? `+${f.additions}` : ""}</span>
+                  <span className="mono text-[12px] text-danger shrink-0">
                     {f.deletions ? `-${f.deletions}` : ""}
                   </span>
                 </button>
@@ -179,11 +179,11 @@ export function Diff() {
           <div className="overflow-y-auto min-h-0 p-2.5">
             {selectedFile ? (
               <>
-                <div className="flex items-center gap-1.5 mb-2 text-[11px]">
+                <div className="flex items-center gap-1.5 mb-2 text-[13px]">
                   <FileDiffIcon size={12} className="text-faint" />
                   <span className="mono text-text2 truncate">{selectedFile.path}</span>
                   {selectedFile.old_path && (
-                    <span className="mono text-faint text-[10.5px]">
+                    <span className="mono text-faint text-[12.5px]">
                       ← {selectedFile.old_path}
                     </span>
                   )}
@@ -192,19 +192,19 @@ export function Diff() {
                   </span>
                 </div>
                 {fileLoading ? (
-                  <div className="flex items-center gap-2 text-dim text-[11px]">
+                  <div className="flex items-center gap-2 text-dim text-[13px]">
                     <Spinner size={11} /> Loading…
                   </div>
                 ) : fileDiff && fileDiff.hunks.length > 0 ? (
                   fileDiff.hunks.map((h, i) => <HunkLines key={i} hunk={h} />)
                 ) : (
-                  <div className="text-dim text-[11px]">
+                  <div className="text-dim text-[13px]">
                     No textual changes (binary, mode-only, or empty).
                   </div>
                 )}
               </>
             ) : (
-              <div className="text-dim text-[11px]">Select a file.</div>
+              <div className="text-dim text-[13px]">Select a file.</div>
             )}
           </div>
         </div>

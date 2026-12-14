@@ -59,7 +59,7 @@ export function AddRootButton({
               if (e.key === "Enter" && pathInput.trim()) addRoot(pathInput.trim());
             }}
             placeholder="/path/to/projects"
-            className="w-32 min-w-0 flex-1 sm:w-44 sm:flex-none bg-[#050507] border border-border rounded-sm px-2 py-1 mono text-[11px] text-text outline-none focus:border-accent/50"
+            className="w-32 min-w-0 flex-1 sm:w-44 sm:flex-none bg-input border border-border rounded-sm px-2 py-1 mono text-[13px] text-text outline-none focus:border-accent/50"
           />
           <button
             className="btn-primary !py-0.5"
@@ -86,7 +86,7 @@ export function AddRootButton({
         </button>
       )}
       {err && (
-        <span className="text-danger text-[10.5px] max-w-[220px] truncate" title={err}>
+        <span className="text-danger text-[12.5px] max-w-[220px] truncate" title={err}>
           {err}
         </span>
       )}

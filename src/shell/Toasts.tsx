@@ -14,7 +14,7 @@ export function Toasts() {
         return (
           <div
             key={t.id}
-            className="pointer-events-auto flex items-start gap-2 max-w-[420px] rounded-sm border border-border-strong bg-panel px-2.5 py-1.5 text-[11.5px] text-text shadow-lg shadow-black/40"
+            className="pointer-events-auto flex items-start gap-2 max-w-[420px] rounded-sm border border-border-strong bg-panel px-2.5 py-1.5 text-[13.5px] text-text shadow-lg shadow-black/40"
             role="status"
           >
             <Icon size={13} className={`${color} shrink-0 mt-0.5`} />

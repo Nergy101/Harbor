@@ -153,8 +153,8 @@ export function Plan() {
   return (
     <div className="max-w-[820px] space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-        <span className="text-faint uppercase tracking-[0.07em] text-[10px] font-semibold">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+        <span className="text-faint uppercase tracking-[0.07em] text-[12px] font-semibold">
           Plan • {selectedProject.name}
         </span>
         <span className="chip">
@@ -176,7 +176,7 @@ export function Plan() {
       {/* Mode switch */}
       <div className="inline-flex border border-border rounded-sm overflow-hidden">
         <button
-          className={`px-3 py-1.5 text-[12px] transition-colors ${
+          className={`px-3 py-1.5 text-[14px] transition-colors ${
             mode === "ticket" ? "bg-accent-soft text-accent" : "text-muted hover:text-text"
           }`}
           onClick={() => setMode("ticket")}
@@ -185,7 +185,7 @@ export function Plan() {
           Ticket number
         </button>
         <button
-          className={`px-3 py-1.5 text-[12px] transition-colors border-l border-border ${
+          className={`px-3 py-1.5 text-[14px] transition-colors border-l border-border ${
             mode === "prompt" ? "bg-accent-soft text-accent" : "text-muted hover:text-text"
           }`}
           onClick={() => setMode("prompt")}
@@ -197,7 +197,7 @@ export function Plan() {
 
       {mode === "ticket" ? (
         <div className="card p-3.5 space-y-2.5">
-          <label className="block text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
+          <label className="block text-[12.5px] uppercase tracking-[0.07em] text-faint font-semibold">
             Ticket number ({tracker ?? "no tracker configured"})
           </label>
           <div className="flex gap-2">
@@ -218,7 +218,7 @@ export function Plan() {
                 if (e.key === "Enter" && !busy) onTicketSubmit();
               }}
               placeholder={tracker === "azure-devops" ? "162352" : "NER-123 or 162352"}
-              className="flex-1 bg-[#050507] border border-border rounded-sm px-2.5 py-1.5 mono text-[12.5px] text-text outline-none focus:border-accent/50"
+              className="flex-1 bg-input border border-border rounded-sm px-2.5 py-1.5 mono text-[14.5px] text-text outline-none focus:border-accent/50"
             />
             <button
               className="btn-primary inline-flex items-center gap-1.5 disabled:opacity-50"
@@ -229,22 +229,22 @@ export function Plan() {
               Begin work
             </button>
           </div>
-          <p className="text-[10.5px] text-dim">
+          <p className="text-[12.5px] text-dim">
             Creates/reuses a branch + worktree for the ticket, gathers repo context, then starts a
             planning session with <span className="mono">{agent}</span>.
           </p>
           {/* Live ticket preview from the tracker (gh / az boards / Linear GraphQL) */}
           {ticketLookup === "loading" && (
-            <div className="flex items-center gap-1.5 text-[10.5px] text-dim">
+            <div className="flex items-center gap-1.5 text-[12.5px] text-dim">
               <Loader2 size={11} className="animate-spin" /> Fetching ticket from {tracker ?? "tracker"}…
             </div>
           )}
           {ticketLookup === "error" && ticketLookupErr && (
-            <div className="text-[10.5px] text-warn flex items-start gap-1.5">
+            <div className="text-[12.5px] text-warn flex items-start gap-1.5">
               <span className="shrink-0">Ticket lookup:</span>
               <span className="break-words min-w-0">{ticketLookupErr}</span>
               <button
-                className="btn-ghost !py-0 !px-1 text-[10px] shrink-0"
+                className="btn-ghost !py-0 !px-1 text-[12px] shrink-0"
                 onClick={lookupTicket}
               >
                 retry
@@ -252,15 +252,15 @@ export function Plan() {
             </div>
           )}
           {ticketInfo && (
-            <div className="rounded-sm border border-border bg-panel2/40 p-2 text-[11px] space-y-1">
+            <div className="rounded-sm border border-border bg-panel2/40 p-2 text-[13px] space-y-1">
               <div className="flex items-center gap-1.5">
                 <Ticket size={12} className="text-accent shrink-0" />
                 <span className="text-text font-medium truncate">{ticketInfo.title}</span>
-                <span className="chip !py-0 !px-1.5 text-[9.5px] ml-auto shrink-0">
+                <span className="chip !py-0 !px-1.5 text-[11px] ml-auto shrink-0">
                   {ticketInfo.state}
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-[10px] text-faint">
+              <div className="flex items-center gap-2 text-[12px] text-faint">
                 <span className="mono">
                   {ticketInfo.tracker} · {ticketInfo.id}
                 </span>
@@ -276,20 +276,20 @@ export function Plan() {
                 )}
               </div>
               {ticketInfo.body && (
-                <div className="text-[10.5px] text-muted max-h-[110px] overflow-y-auto whitespace-pre-wrap leading-relaxed">
+                <div className="text-[12.5px] text-muted max-h-[110px] overflow-y-auto whitespace-pre-wrap leading-relaxed">
                   {ticketInfo.body.slice(0, 800)}
                   {ticketInfo.body.length > 800 ? "…" : ""}
                 </div>
               )}
               {ticketInfo.comments.length > 0 && (
-                <div className="text-[10px] text-faint">
+                <div className="text-[12px] text-faint">
                   {ticketInfo.comments.length} comment{ticketInfo.comments.length > 1 ? "s" : ""}
                 </div>
               )}
             </div>
           )}
           {ticketResult && (
-            <div className="mt-2 border-t border-border pt-2.5 text-[11px] space-y-1">
+            <div className="mt-2 border-t border-border pt-2.5 text-[13px] space-y-1">
               <div className="flex items-center gap-2">
                 <span className="text-faint">branch</span>
                 <span className="mono text-accent">{ticketResult.branch}</span>
@@ -303,7 +303,7 @@ export function Plan() {
                 <span className="text-faint">session</span>
                 <span className="text-muted">planning in the worktree</span>
                 <button
-                  className="btn-ghost !py-0 !px-1.5 text-[10.5px] ml-auto"
+                  className="btn-ghost !py-0 !px-1.5 text-[12.5px] ml-auto"
                   onClick={() => setFocusTab("sessions")}
                 >
                   Open sessions
@@ -320,7 +320,7 @@ export function Plan() {
         </div>
       ) : (
         <div className="card p-3.5 space-y-2.5">
-          <label className="block text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
+          <label className="block text-[12.5px] uppercase tracking-[0.07em] text-faint font-semibold">
             What do you want to plan?
           </label>
           <textarea
@@ -335,10 +335,10 @@ export function Plan() {
             }}
             rows={5}
             placeholder="e.g. Add a dark-mode toggle to the settings page and persist the choice…"
-            className="w-full bg-[#050507] border border-border rounded-sm px-2.5 py-2 text-[12.5px] text-text outline-none focus:border-accent/50 resize-y leading-relaxed"
+            className="w-full bg-input border border-border rounded-sm px-2.5 py-2 text-[14.5px] text-text outline-none focus:border-accent/50 resize-y leading-relaxed"
           />
           <div className="flex items-center justify-between">
-            <p className="text-[10.5px] text-dim">
+            <p className="text-[12.5px] text-dim">
               Starts <span className="mono">{agent}</span> in planning mode (read-only suggestions,
               no edits). <span className="mono">⌘↵</span> to send.
             </p>
@@ -354,10 +354,10 @@ export function Plan() {
         </div>
       )}
 
-      {error && <div className="text-danger text-[11.5px]">{error}</div>}
+      {error && <div className="text-danger text-[13.5px]">{error}</div>}
 
       {planSession && (
-        <div className="card p-3 text-[11.5px] text-muted flex items-center gap-2">
+        <div className="card p-3 text-[13.5px] text-muted flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-ok" />
           Planning session running with <span className="mono text-text2">{planSession.agent}</span>
           <button

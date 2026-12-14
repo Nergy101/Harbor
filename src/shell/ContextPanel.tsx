@@ -63,7 +63,7 @@ export function ContextPanel() {
 
   if (!selectedProject) {
     return (
-      <div className="h-full flex items-center justify-center text-dim text-[11px] p-4 text-center">
+      <div className="h-full flex items-center justify-center text-dim text-[13px] p-4 text-center">
         Select a project to see its context.
       </div>
     );
@@ -176,28 +176,28 @@ export function ContextPanel() {
   );
 
   return (
-    <div className="h-full overflow-y-auto p-3 text-[12px]">
+    <div className="h-full overflow-y-auto p-3 text-[14px]">
       {/* Project header + quick actions */}
       <div className="card p-3 mb-2">
         <div className="font-semibold text-text mb-1">{p.name}</div>
-        <div className="mono text-[11px] text-faint truncate" title={p.path}>
+        <div className="mono text-[13px] text-faint truncate" title={p.path}>
           {p.path}
         </div>
         <div className="flex items-center gap-2 mt-2 flex-wrap">
           <button
-            className="btn-ghost !py-0.5 !px-2 text-[10.5px] inline-flex items-center gap-1"
+            className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
             onClick={() => api.openInEditor(p.path).catch((e) => pushToast(`Editor: ${e}`, "error"))}
           >
             <FolderOpen size={11} /> Editor
           </button>
           <button
-            className="btn-ghost !py-0.5 !px-2 text-[10.5px] inline-flex items-center gap-1"
+            className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
             onClick={() => newSessionIn(p.path)}
           >
             <TerminalSquare size={11} /> Shell
           </button>
           <button
-            className="btn-ghost !py-0.5 !px-2 text-[10.5px] inline-flex items-center gap-1"
+            className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
             title="Reveal in Finder"
             onClick={() => api.openInTerminal(p.path).catch(() => {})}
           >
@@ -209,11 +209,11 @@ export function ContextPanel() {
       {/* Sessions inspector — live sessions of this project with metadata */}
       <div className="card p-3 mb-2">
         <div className="flex items-center gap-1.5 mb-1.5">
-          <span className="text-[10px] uppercase tracking-wide text-faint">Sessions</span>
-          <span className="text-[10px] text-dim ml-auto">{projectSessions.length}</span>
+          <span className="text-[12px] uppercase tracking-wide text-faint">Sessions</span>
+          <span className="text-[12px] text-dim ml-auto">{projectSessions.length}</span>
         </div>
         {projectSessions.length === 0 ? (
-          <div className="text-[10.5px] text-dim">No running sessions.</div>
+          <div className="text-[12.5px] text-dim">No running sessions.</div>
         ) : (
           <ul className="space-y-1.5">
             {projectSessions.map((s) => (
@@ -223,20 +223,20 @@ export function ContextPanel() {
               >
                 <div className="flex items-center gap-1.5">
                   <AgentLogo agent={s.cli} size={12} className="shrink-0" />
-                  <span className="mono text-[11px] text-text2">{s.cli}</span>
+                  <span className="mono text-[13px] text-text2">{s.cli}</span>
                   {isAgentCli(s.cli) && (
-                    <span className="chip !py-0 !px-1 text-[9px] text-accent">agent</span>
+                    <span className="chip !py-0 !px-1 text-[10.5px] text-accent">agent</span>
                   )}
-                  <span className="ml-auto mono text-[9.5px] text-faint">
+                  <span className="ml-auto mono text-[11px] text-faint">
                     {s.pid != null ? `pid ${s.pid}` : "—"}
                   </span>
                 </div>
                 {s.goal && (
-                  <div className="text-[10px] text-faint truncate mt-0.5" title={s.goal}>
+                  <div className="text-[12px] text-faint truncate mt-0.5" title={s.goal}>
                     {s.goal}
                   </div>
                 )}
-                <div className="flex items-center gap-1 mt-1 text-[9.5px] text-dim">
+                <div className="flex items-center gap-1 mt-1 text-[11px] text-dim">
                   <span>started {timeAgo(s.started_at)}</span>
                   <button
                     className="ml-auto p-0.5 rounded-sm text-faint hover:text-accent"
@@ -264,10 +264,10 @@ export function ContextPanel() {
 
       {/* Branch + git actions */}
       <div className="card p-3 mb-2">
-        <div className="text-[10px] uppercase tracking-wide text-faint mb-1.5">Branch</div>
+        <div className="text-[12px] uppercase tracking-wide text-faint mb-1.5">Branch</div>
         <div className="flex items-center gap-1.5">
           <select
-            className="flex-1 min-w-0 bg-panel2 border border-border rounded-sm text-[10.5px] text-muted px-1.5 py-0.5 outline-none hover:border-border-strong mono"
+            className="flex-1 min-w-0 bg-panel2 border border-border rounded-sm text-[12.5px] text-muted px-1.5 py-0.5 outline-none hover:border-border-strong mono"
             value={branchSel}
             onChange={(e) => setBranchSel(e.target.value)}
             title="Switch branch"
@@ -281,7 +281,7 @@ export function ContextPanel() {
             ))}
           </select>
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10px] disabled:opacity-40"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12px] disabled:opacity-40"
             disabled={!branchSel || branchSel === p.branch}
             onClick={switchBranch}
             title="Checkout selected branch"
@@ -289,7 +289,7 @@ export function ContextPanel() {
             Go
           </button>
         </div>
-        <div className="flex gap-2 mt-1.5 text-[11px]">
+        <div className="flex gap-2 mt-1.5 text-[13px]">
           <span className={p.dirty ? "text-warn" : "text-faint"}>
             {p.dirty ? "dirty" : "clean"}
           </span>
@@ -298,28 +298,28 @@ export function ContextPanel() {
         </div>
         <div className="flex items-center gap-1 mt-2">
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12px] inline-flex items-center gap-1"
             onClick={() => git("fetch", "Fetch")}
             title="git fetch --prune"
           >
             <RefreshCw size={10} /> Fetch
           </button>
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12px] inline-flex items-center gap-1"
             onClick={() => git("pull", "Pull")}
             title="git pull --ff-only"
           >
             <ArrowDownToLine size={10} /> Pull
           </button>
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12px] inline-flex items-center gap-1"
             onClick={() => git("push", "Push")}
             title="git push"
           >
             <ArrowUpFromLine size={10} /> Push
           </button>
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1 ml-auto"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12px] inline-flex items-center gap-1 ml-auto"
             onClick={openPr}
             title="Create a pull request with gh pr create --fill"
           >
@@ -335,10 +335,10 @@ export function ContextPanel() {
               if (e.key === "Enter") commit();
             }}
             placeholder={p.dirty ? "commit message…" : "commit message (nothing to commit)"}
-            className="flex-1 min-w-0 bg-[#050507] border border-border rounded-sm px-1.5 py-0.5 text-[10.5px] text-text outline-none focus:border-accent/50"
+            className="flex-1 min-w-0 bg-input border border-border rounded-sm px-1.5 py-0.5 text-[12.5px] text-text outline-none focus:border-accent/50"
           />
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1 disabled:opacity-40"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12px] inline-flex items-center gap-1 disabled:opacity-40"
             disabled={!commitMsg.trim() || !p.dirty}
             onClick={commit}
             title="git add -A && git commit -m"
@@ -352,15 +352,15 @@ export function ContextPanel() {
       <div className="card p-3 mb-2">
         <div className="flex items-center gap-1.5 mb-1.5">
           <GitBranch size={11} className="text-faint" />
-          <span className="text-[10px] uppercase tracking-wide text-faint">Worktrees</span>
-          <span className="text-[10px] text-dim ml-auto">{extraWorktrees.length}</span>
+          <span className="text-[12px] uppercase tracking-wide text-faint">Worktrees</span>
+          <span className="text-[12px] text-dim ml-auto">{extraWorktrees.length}</span>
         </div>
         {extraWorktrees.length === 0 ? (
-          <div className="text-[10.5px] text-dim">No extra worktrees.</div>
+          <div className="text-[12.5px] text-dim">No extra worktrees.</div>
         ) : (
           <ul className="space-y-1">
             {extraWorktrees.map((w) => (
-              <li key={w.path} className="flex items-center gap-1.5 text-[10.5px]">
+              <li key={w.path} className="flex items-center gap-1.5 text-[12.5px]">
                 <span
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${w.dirty ? "bg-warn" : "bg-dim"}`}
                 />
@@ -393,10 +393,10 @@ export function ContextPanel() {
               if (e.key === "Enter") createWorktree();
             }}
             placeholder="new branch name…"
-            className="flex-1 min-w-0 bg-[#050507] border border-border rounded-sm px-1.5 py-0.5 text-[10.5px] mono text-text outline-none focus:border-accent/50"
+            className="flex-1 min-w-0 bg-input border border-border rounded-sm px-1.5 py-0.5 text-[12.5px] mono text-text outline-none focus:border-accent/50"
           />
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10.5px] inline-flex items-center gap-1 disabled:opacity-50"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12.5px] inline-flex items-center gap-1 disabled:opacity-50"
             disabled={!newBranch.trim() || busy}
             onClick={createWorktree}
             title="Create a worktree for this branch"
@@ -408,8 +408,8 @@ export function ContextPanel() {
 
       {p.last_commit && (
         <div className="card p-3 mb-2">
-          <div className="text-[10px] uppercase tracking-wide text-faint mb-1.5">Last commit</div>
-          <div className="mono text-[11px] text-muted">{p.last_commit}</div>
+          <div className="text-[12px] uppercase tracking-wide text-faint mb-1.5">Last commit</div>
+          <div className="mono text-[13px] text-muted">{p.last_commit}</div>
         </div>
       )}
       {p.remote && (
@@ -419,7 +419,7 @@ export function ContextPanel() {
               ? p.remote.replace("git@", "https://").replace(":", "/").replace(".git", "")
               : p.remote.replace(".git", "")
           }
-          className="flex items-center gap-1 text-[11px] text-accent hover:underline"
+          className="flex items-center gap-1 text-[13px] text-accent hover:underline"
         >
           <ExternalLink size={11} /> remote
         </a>

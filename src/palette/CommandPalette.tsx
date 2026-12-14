@@ -12,6 +12,7 @@ import {
   GitBranch,
   GitCompare,
   RotateCcw,
+  SunMoon,
   FolderGit2,
   Keyboard,
   Kanban,
@@ -147,7 +148,7 @@ export function CommandPalette() {
       label: (
         <>
           <Wrench size={13} className="text-accent" /> Go Home{" "}
-          <kbd className="ml-auto mono text-[10px] text-dim">Esc</kbd>
+          <kbd className="ml-auto mono text-[12px] text-dim">Esc</kbd>
         </>
       ),
       onSelect: () => setMode("home"),
@@ -160,10 +161,26 @@ export function CommandPalette() {
       label: (
         <>
           <Keyboard size={13} className="text-accent" /> Keyboard shortcuts{" "}
-          <kbd className="ml-auto mono text-[10px] text-dim">?</kbd>
+          <kbd className="ml-auto mono text-[12px] text-dim">?</kbd>
         </>
       ),
       onSelect: () => setCheatsheetOpen(true),
+    });
+    out.push({
+      id: "act-theme",
+      group: "Actions",
+      keywords: "theme dark light appearance mode toggle",
+      rank: 2.5,
+      label: (
+        <>
+          <SunMoon size={13} className="text-accent" /> Switch to{" "}
+          {useHarbor.getState().theme === "dark" ? "light" : "dark"} theme
+        </>
+      ),
+      onSelect: () => {
+        const cur = useHarbor.getState().theme;
+        useHarbor.getState().setTheme(cur === "dark" ? "light" : "dark");
+      },
     });
     out.push({
       id: "act-settings",
@@ -173,7 +190,7 @@ export function CommandPalette() {
       label: (
         <>
           <Settings size={13} className="text-accent" /> Settings{" "}
-          <kbd className="ml-auto mono text-[10px] text-dim">⌘,</kbd>
+          <kbd className="ml-auto mono text-[12px] text-dim">⌘,</kbd>
         </>
       ),
       onSelect: () => setSettingsOpen(true),
@@ -189,7 +206,7 @@ export function CommandPalette() {
         label: (
           <>
             <Plus size={13} className="text-accent" /> New shell in {targetProject.name}{" "}
-            <kbd className="ml-auto mono text-[10px] text-dim">⌘T</kbd>
+            <kbd className="ml-auto mono text-[12px] text-dim">⌘T</kbd>
           </>
         ),
         onSelect: () => {
@@ -231,7 +248,7 @@ export function CommandPalette() {
           label: (
             <>
               <Square size={13} className="text-danger" /> Close active session{" "}
-              <kbd className="ml-auto mono text-[10px] text-dim">⌘W</kbd>
+              <kbd className="ml-auto mono text-[12px] text-dim">⌘W</kbd>
             </>
           ),
           onSelect: () => sessionActions.closeActive?.(),
@@ -282,7 +299,7 @@ export function CommandPalette() {
           <>
             <GitBranch size={13} className="text-faint" />
             <span className="mono">{w.branch || w.path.split("/").pop()}</span>
-            <span className="text-faint truncate text-[11px]">{w.path}</span>
+            <span className="text-faint truncate text-[13px]">{w.path}</span>
           </>
         ),
         onSelect: async () => {
@@ -311,7 +328,7 @@ export function CommandPalette() {
             <>
               <Kanban size={13} className="text-faint" />
               <span className="truncate">{c.title}</span>
-              <span className="mono text-[10px] text-dim ml-auto">{c.column}</span>
+              <span className="mono text-[12px] text-dim ml-auto">{c.column}</span>
             </>
           ),
           onSelect: () => {
@@ -333,7 +350,7 @@ export function CommandPalette() {
           <>
             <FolderGit2 size={13} className="text-faint" />
             <span>{p.name}</span>
-            <span className="mono text-[10.5px] text-dim ml-auto">{p.branch ?? ""}</span>
+            <span className="mono text-[12.5px] text-dim ml-auto">{p.branch ?? ""}</span>
           </>
         ),
         onSelect: () => openProject(p),
@@ -484,7 +501,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-[10vh] px-3"
+      className="fixed inset-0 z-50 bg-[color:var(--overlay)] flex items-start justify-center pt-[10vh] px-3"
       onClick={close}
     >
       <div
@@ -498,25 +515,25 @@ export function CommandPalette() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search projects, sessions, worktrees, cards, actions…"
-              className="w-full bg-transparent py-3 text-[13px] text-text placeholder:text-dim outline-none"
+              className="w-full bg-transparent py-3 text-[15.5px] text-text placeholder:text-dim outline-none"
             />
           </div>
           <Command.List ref={listRef} className="flex-1 min-h-0 max-h-[55vh] overflow-y-auto p-1.5">
             {grouped.length === 0 && (
-              <div className="px-2 py-3 text-[12px] text-dim">No matches for “{q}”.</div>
+              <div className="px-2 py-3 text-[14px] text-dim">No matches for “{q}”.</div>
             )}
             {grouped.map((g) => (
               <Command.Group
                 key={g.name}
                 heading={g.name}
-                className="[&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.07em] [&_[cmdk-group-heading]]:text-faint [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5"
+                className="[&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.07em] [&_[cmdk-group-heading]]:text-faint [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5"
               >
                 {g.items.map((e) => (
                   <Command.Item
                     key={e.id}
                     value={e.id}
                     disabled={e.disabled}
-                    className="flex items-center gap-2 px-2 py-1.5 rounded-sm text-[12.5px] text-muted aria-selected:bg-panel2 aria-selected:text-text aria-disabled:opacity-40 cursor-pointer"
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-sm text-[14.5px] text-muted aria-selected:bg-panel2 aria-selected:text-text aria-disabled:opacity-40 cursor-pointer"
                     onSelect={async () => {
                       close();
                       try {

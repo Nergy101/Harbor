@@ -21,6 +21,29 @@ export interface SessionActions {
 
 export type Mode = "home" | "focus";
 
+export type Theme = "dark" | "light";
+const THEME_KEY = "harbor.theme";
+
+function initialTheme(): Theme {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    if (t === "light" || t === "dark") return t;
+  } catch {
+    /* ignore */
+  }
+  return "dark";
+}
+
+/** Apply the theme to <html> (data-theme drives the CSS variables). */
+export function applyTheme(t: Theme) {
+  document.documentElement.dataset.theme = t;
+  try {
+    localStorage.setItem(THEME_KEY, t);
+  } catch {
+    /* ignore */
+  }
+}
+
 export interface PlanSession {
   sessionId: number;
   agent: string;
@@ -31,6 +54,9 @@ export interface PlanSession {
 }
 
 interface HarborState {
+  theme: Theme;
+  setTheme: (t: Theme) => void;
+
   mode: Mode;
   setMode: (m: Mode) => void;
 
@@ -91,6 +117,12 @@ interface HarborState {
 }
 
 export const useHarbor = create<HarborState>((set, get) => ({
+  theme: initialTheme(),
+  setTheme: (theme) => {
+    applyTheme(theme);
+    set({ theme });
+  },
+
   mode: "home",
   setMode: (mode) => set({ mode }),
 

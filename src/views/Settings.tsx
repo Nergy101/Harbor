@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderPlus, X } from "lucide-react";
+import { FolderPlus, Moon, Sun, X } from "lucide-react";
 import { api } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 
@@ -10,7 +10,7 @@ const TRACKERS = ["linear", "azure-devops", "github"];
 const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
 
 export function Settings() {
-  const { settingsOpen, setSettingsOpen } = useHarbor();
+  const { settingsOpen, setSettingsOpen, theme, setTheme } = useHarbor();
   const qc = useQueryClient();
   const { data: text } = useQuery({
     queryKey: ["configText"],
@@ -54,11 +54,11 @@ export function Settings() {
   };
 
   const selectCls =
-    "bg-panel2 border border-border rounded-sm text-[11px] text-muted px-1.5 py-1 hover:border-border-strong outline-none";
+    "bg-panel2 border border-border rounded-sm text-[13px] text-muted px-1.5 py-1 hover:border-border-strong outline-none";
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[color:var(--overlay)] flex items-center justify-center p-4"
       onClick={() => setSettingsOpen(false)}
     >
       <div
@@ -67,18 +67,47 @@ export function Settings() {
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
           <div>
-            <div className="text-[13px] font-semibold text-text">Settings</div>
-            <div className="mono text-[10.5px] text-dim">~/.harbor/config.toml</div>
+            <div className="text-[15.5px] font-semibold text-text">Settings</div>
+            <div className="mono text-[12.5px] text-dim">~/.harbor/config.toml</div>
           </div>
           <button className="btn-ghost" onClick={() => setSettingsOpen(false)}>
             Close
           </button>
         </div>
 
+        {/* Appearance — dark (default) / light */}
+        <div className="px-4 py-3 border-b border-border shrink-0">
+          <div className="text-[14px] uppercase tracking-[0.07em] text-faint font-semibold mb-2">
+            Appearance
+          </div>
+          <div className="flex items-center gap-2">
+            {(
+              [
+                ["dark", "Dark", Moon],
+                ["light", "Light", Sun],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-sm border text-[15.5px] transition-colors ${
+                  theme === id
+                    ? "border-accent/50 bg-accent-soft text-accent"
+                    : "border-border text-muted hover:text-text hover:border-border-strong"
+                }`}
+                onClick={() => setTheme(id)}
+              >
+                <Icon size={14} />
+                {label}
+              </button>
+            ))}
+            <span className="text-[14px] text-dim ml-1">Theme is saved for the next launch.</span>
+          </div>
+        </div>
+
         {/* Roots — GUI */}
         <div className="px-4 py-3 border-b border-border shrink-0">
           <div className="flex items-center justify-between mb-2">
-            <div className="text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
+            <div className="text-[12.5px] uppercase tracking-[0.07em] text-faint font-semibold">
               Workspace roots
             </div>
             <button className="btn-primary flex items-center gap-1.5" onClick={pickDir}>
@@ -86,14 +115,14 @@ export function Settings() {
             </button>
           </div>
           {roots.length === 0 && (
-            <p className="text-[12px] text-dim">
+            <p className="text-[14px] text-dim">
               No roots yet — add a directory that contains git projects.
             </p>
           )}
           <ul className="space-y-1.5">
             {roots.map(([path, r]) => (
               <li key={path} className="flex items-center gap-2 flex-wrap">
-                <span className="mono text-[11px] text-text2 truncate flex-1 min-w-[120px]" title={path}>
+                <span className="mono text-[13px] text-text2 truncate flex-1 min-w-[120px]" title={path}>
                   {path}
                 </span>
                 <select
@@ -142,20 +171,20 @@ export function Settings() {
               </li>
             ))}
           </ul>
-          <p className="text-[10.5px] text-dim mt-2">
+          <p className="text-[12.5px] text-dim mt-2">
             Each root is scanned for git projects — any child folder with a <span className="mono">.git</span> appears in Harbor.
           </p>
         </div>
 
         {/* Integrations — optional, off by default */}
         <div className="px-4 py-3 border-b border-border shrink-0">
-          <div className="text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold mb-2">
+          <div className="text-[12.5px] uppercase tracking-[0.07em] text-faint font-semibold mb-2">
             Integrations
           </div>
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input
               type="checkbox"
-              className="mt-0.5 accent-[#22d3ee]"
+              className="mt-0.5" style={{ accentColor: "var(--accent)" }}
               checked={!!cfg?.integrations?.swrm}
               onChange={async (e) => {
                 const enabled = e.target.checked;
@@ -173,8 +202,8 @@ export function Settings() {
               }}
             />
             <span>
-              <span className="text-[12px] text-text">swrm (swarmboard) kanban boards</span>
-              <span className="block text-[10.5px] text-dim">
+              <span className="text-[14px] text-text">swrm (swarmboard) kanban boards</span>
+              <span className="block text-[12.5px] text-dim">
                 Reads boards registered in <span className="mono">~/.swarmboard/boards.json</span>{" "}
                 (or <span className="mono">~/.kanban/kanban.db</span>). Off by default — when
                 disabled, Harbor shows no boards or cards.
@@ -193,7 +222,7 @@ export function Settings() {
               setError(null);
             }}
             spellCheck={false}
-            className="w-full h-full min-h-[140px] bg-[#050507] p-4 font-mono text-[12px] leading-relaxed text-text2 outline-none resize-none"
+            className="w-full h-full min-h-[140px] bg-input p-4 font-mono text-[14px] leading-relaxed text-text2 outline-none resize-none"
           />
         </div>
         <div className="flex items-center gap-2 px-4 py-3 shrink-0">
@@ -218,8 +247,8 @@ export function Settings() {
           >
             Save raw config
           </button>
-          {saved && <span className="text-ok text-[11px]">Saved.</span>}
-          {error && <span className="text-danger text-[11px]">{error}</span>}
+          {saved && <span className="text-ok text-[13px]">Saved.</span>}
+          {error && <span className="text-danger text-[13px]">{error}</span>}
         </div>
       </div>
     </div>

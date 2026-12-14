@@ -26,7 +26,9 @@ export async function notify(title: string, body: string) {
   }
 }
 
-const THEME = {
+/** xterm palette per app theme. Dark mirrors Graphite; light is a soft
+ * "Paper" terminal with the same accent hues darkened for contrast. */
+const THEME_DARK = {
   background: "#09090b",
   foreground: "#e4e4e7",
   cursor: "#22d3ee",
@@ -48,6 +50,31 @@ const THEME = {
   brightCyan: "#67e8f9",
   brightWhite: "#f4f4f5",
 };
+const THEME_LIGHT = {
+  background: "#fbfbfc",
+  foreground: "#27272a",
+  cursor: "#0891b2",
+  selectionBackground: "rgba(8,145,178,0.18)",
+  black: "#27272a",
+  red: "#be123c",
+  green: "#047857",
+  yellow: "#b45309",
+  blue: "#0369a1",
+  magenta: "#7c3aed",
+  cyan: "#0e7490",
+  white: "#e4e4e7",
+  brightBlack: "#71717a",
+  brightRed: "#e11d48",
+  brightGreen: "#059669",
+  brightYellow: "#d97706",
+  brightBlue: "#0284c7",
+  brightMagenta: "#8b5cf6",
+  brightCyan: "#0891b2",
+  brightWhite: "#18181b",
+};
+function xtermTheme(theme: "dark" | "light") {
+  return theme === "light" ? THEME_LIGHT : THEME_DARK;
+}
 
 export interface XTermViewProps {
   /** Attach to an existing PTY session. Takes precedence over `cwd` spawning. */
@@ -76,6 +103,14 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
   const searchRef = useRef<SearchAddon | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Re-theme the terminal when the app theme switches.
+  useEffect(() => {
+    const unsub = useHarbor.subscribe((st, prev) => {
+      if (st.theme !== prev.theme) if (termRef.current) termRef.current.options.theme = xtermTheme(st.theme);
+    });
+    return unsub;
+  }, []);
+
   // Create the xterm instance once per host.
   useEffect(() => {
     const host = hostRef.current;
@@ -87,7 +122,7 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
       fontSize: 12,
       lineHeight: 1.25,
       cursorBlink: true,
-      theme: THEME,
+      theme: xtermTheme(useHarbor.getState().theme),
       scrollback: 5000,
     });
     const fit = new FitAddon();
@@ -263,7 +298,7 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
   return (
     <div className="h-full w-full flex flex-col bg-bg min-h-0">
       {canRestart && (
-        <div className="flex items-center gap-2 px-2.5 py-1 border-b border-border text-[10.5px] text-faint shrink-0">
+        <div className="flex items-center gap-2 px-2.5 py-1 border-b border-border text-[12.5px] text-faint shrink-0">
           <span
             className={`w-1.5 h-1.5 rounded-full ${
               status === "running"
@@ -278,7 +313,7 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
           <span className="mono truncate">{cwd}</span>
           <span className="mono text-dim">{status}</span>
           <button
-            className="ml-auto btn-ghost !py-0.5 !px-2 text-[10.5px]"
+            className="ml-auto btn-ghost !py-0.5 !px-2 text-[12.5px]"
             title="Restart the session"
             onClick={() => {
               termRef.current?.reset();
@@ -312,24 +347,24 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
               }
             }}
             placeholder="Find in terminal…"
-            className="flex-1 bg-[#050507] border border-border rounded-sm px-2 py-0.5 text-[11px] text-text outline-none focus:border-accent/50"
+            className="flex-1 bg-input border border-border rounded-sm px-2 py-0.5 text-[13px] text-text outline-none focus:border-accent/50"
           />
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10.5px]"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12.5px]"
             title="Previous match (⇧↵)"
             onClick={() => searchQuery && searchRef.current?.findPrevious(searchQuery, { incremental: false })}
           >
             ↑
           </button>
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10.5px]"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12.5px]"
             title="Next match (↵)"
             onClick={() => searchQuery && searchRef.current?.findNext(searchQuery, { incremental: false })}
           >
             ↓
           </button>
           <button
-            className="btn-ghost !py-0.5 !px-1.5 text-[10.5px]"
+            className="btn-ghost !py-0.5 !px-1.5 text-[12.5px]"
             title="Close search (Esc)"
             onClick={() => {
               setSearchOpen(false);
@@ -347,7 +382,7 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
         onMouseDown={() => termRef.current?.focus()}
       />
       {err && (
-        <div className="px-2.5 py-1 border-t border-border text-danger text-[10.5px]">{err}</div>
+        <div className="px-2.5 py-1 border-t border-border text-danger text-[12.5px]">{err}</div>
       )}
     </div>
   );

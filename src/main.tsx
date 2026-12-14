@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
+import { useHarbor } from "./store";
 import "./theme/graphite.css";
 import "./index.css";
 
@@ -13,6 +14,9 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// Apply the persisted theme before first paint (dark by default).
+document.documentElement.dataset.theme = useHarbor.getState().theme;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

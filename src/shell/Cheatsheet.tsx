@@ -37,7 +37,7 @@ export function Cheatsheet() {
   if (!cheatsheetOpen) return null;
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[color:var(--overlay)] flex items-center justify-center p-4"
       onClick={() => setCheatsheetOpen(false)}
     >
       <div
@@ -46,7 +46,7 @@ export function Cheatsheet() {
       >
         <div className="flex items-center gap-2 mb-3">
           <Keyboard size={15} className="text-accent" />
-          <span className="text-[13px] font-semibold text-text">Keyboard shortcuts</span>
+          <span className="text-[15.5px] font-semibold text-text">Keyboard shortcuts</span>
           <button
             className="ml-auto text-faint hover:text-text"
             onClick={() => setCheatsheetOpen(false)}
@@ -58,13 +58,13 @@ export function Cheatsheet() {
         <div className="space-y-4">
           {GROUPS.map((g) => (
             <div key={g.title}>
-              <div className="text-[10px] uppercase tracking-[0.07em] text-faint font-semibold mb-1.5">
+              <div className="text-[12px] uppercase tracking-[0.07em] text-faint font-semibold mb-1.5">
                 {g.title}
               </div>
               <div className="divide-y divide-border/60">
                 {g.rows.map(([keys, label]) => (
-                  <div key={keys} className="flex items-center gap-3 py-1.5 text-[12px]">
-                    <kbd className="mono text-[11px] text-accent bg-panel2 border border-border rounded-sm px-1.5 py-0.5 min-w-[92px] text-center shrink-0">
+                  <div key={keys} className="flex items-center gap-3 py-1.5 text-[14px]">
+                    <kbd className="mono text-[13px] text-accent bg-panel2 border border-border rounded-sm px-1.5 py-0.5 min-w-[92px] text-center shrink-0">
                       {keys}
                     </kbd>
                     <span className="text-muted">{label}</span>
@@ -74,7 +74,7 @@ export function Cheatsheet() {
             </div>
           ))}
         </div>
-        <div className="mt-4 text-[10.5px] text-dim">
+        <div className="mt-4 text-[12.5px] text-dim">
           Press <span className="mono text-text2">?</span> anywhere outside a text field, or open the
           palette and search for “shortcuts”.
         </div>

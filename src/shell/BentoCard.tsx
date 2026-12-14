@@ -21,11 +21,11 @@ export function BentoCard({
   loading?: boolean;
 }) {
   return (
-    <div className={`card p-3.5 min-h-[120px] min-w-0 ${className}`}>
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
+    <div className={`card p-4 sm:p-5 min-h-[150px] min-w-0 ${className}`}>
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2 text-[13px] uppercase tracking-[0.07em] text-faint font-semibold">
           {title}
-          {loading && <Spinner size={10} />}
+          {loading && <Spinner size={12} />}
         </div>
         {action}
       </div>

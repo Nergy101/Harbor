@@ -26,21 +26,21 @@ export function TopStrip() {
   );
 
   return (
-    <div className="h-10 flex items-center gap-2 px-3 border-b border-border bg-bg/95 backdrop-blur sticky top-0 z-20 min-w-0 overflow-hidden">
+    <div className="h-12 flex items-center gap-2 px-3.5 border-b border-border bg-bg/95 backdrop-blur sticky top-0 z-20 min-w-0 overflow-hidden">
       <button
-        className="flex items-center gap-2 font-bold text-[13px] text-text hover:text-accent transition-colors shrink-0"
+        className="flex items-center gap-2 font-bold text-[17px] text-text hover:text-accent transition-colors shrink-0"
         onClick={() => setMode("home")}
         title="Harbor — Home (Esc)"
       >
-        <Anchor size={18} className="text-accent" strokeWidth={2.2} />
+        <Anchor size={21} className="text-accent" strokeWidth={2.2} />
         Harbor
       </button>
 
       <button
-        className="ml-2 flex items-center gap-2 border border-border bg-panel rounded-sm px-2.5 py-1 text-[11px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
+        className="ml-2 flex items-center gap-2 border border-border bg-panel rounded-sm px-3 py-1.5 text-[13.5px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
         onClick={() => setPaletteOpen(true)}
       >
-        <Command size={12} />
+        <Command size={14} />
         <span>⌘K</span>
         <span className="text-dim hidden min-[1150px]:inline">quick actions</span>
       </button>
@@ -61,15 +61,15 @@ export function TopStrip() {
       </div>
 
       <div className="ml-auto flex items-center gap-1">
-        <span className="text-[11px] text-dim mr-1 hidden min-[480px]:inline">
+        <span className="text-[13.5px] text-dim mr-1 hidden min-[480px]:inline">
           {mode === "home" ? "Home" : "Focus"}
         </span>
         <button
-          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-sm border border-border bg-panel text-[11px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-border bg-panel text-[13.5px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
           onClick={() => setSettingsOpen(true)}
           title="Open settings (⌘,)"
         >
-          <Settings size={12} />
+          <Settings size={14} />
           <span>Settings</span>
         </button>
       </div>
