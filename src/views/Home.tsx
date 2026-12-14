@@ -517,7 +517,7 @@ export function Home() {
         </BentoCard>
 
         <BentoCard
-          title="Agents"
+          title="Sessions"
           className={cfg?.integrations?.swrm ? "" : "md:col-span-2 min-w-0"}
           loading={sessionsLoading || sessionsFetching}
           action={
@@ -536,22 +536,17 @@ export function Home() {
                 </li>
               ))}
             </ul>
-          ) : (sessions ?? []).filter(isRunningAgent).length === 0 ? (
-            <p className="text-dim text-[14px]">
-              No agents running.
-              {(sessions ?? []).length > 0 && (
-                <span className="text-faint">
-                  {" "}
-                  ({(sessions ?? []).length} shell session{(sessions ?? []).length === 1 ? "" : "s"}{" "}
-                  running — see Sessions tab)
-                </span>
-              )}
-            </p>
           ) : (
             (() => {
-              // Smaller compact rows laid out in columns via CSS multi-column:
-              // up to 5 rows per column; "Load more" reveals the rest.
-              const running = (sessions ?? []).filter(isRunningAgent);
+              // All running sessions (agents and plain shells) — compact rows in
+              // columns via CSS multi-column: up to 5 rows per column; "Load
+              // more" reveals the rest. Agents first, then shells.
+              const running = (sessions ?? [])
+                .filter((s) => s.status === "running")
+                .sort((a, b) => Number(isRunningAgent(b)) - Number(isRunningAgent(a)));
+              if (running.length === 0) {
+                return <p className="text-dim text-[14px]">No sessions running.</p>;
+              }
               const allPaths = projects.map((p) => p.path);
               const capacity = agentCols * AGENTS_PER_COL;
               const shown = agentsExpanded ? running : running.slice(0, capacity);
