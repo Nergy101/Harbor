@@ -183,6 +183,10 @@ export function Home() {
   const bookmarked = bookmarks
     .map((path) => projects.find((p) => p.path === path))
     .filter((p): p is ProjectInfo => !!p);
+  // Bookmarked folder roots (starred chips in Folders).
+  const bookmarkedRoots = bookmarks.filter(
+    (path) => projects.some((p) => p.root === path) && !projects.some((p) => p.path === path),
+  );
 
   // Group projects by absolute root path, then match each root to its config key.
   const byRoot = new Map<string, ProjectInfo[]>();
@@ -211,6 +215,21 @@ export function Home() {
       rootEntries.push({ key: abs, abs, config: null, projects: byRoot.get(abs)! });
     }
   }
+
+  // "Open a session in this folder root" — spawns a shell in the root dir and
+  // jumps straight into Sessions of that root (root scoped).
+  const openRootSession = (abs: string) => {
+    selectRoot(abs);
+    api
+      .spawnAgent("zsh", abs, ["-l"])
+      .then((id) => {
+        qc.invalidateQueries({ queryKey: ["sessions"] });
+        setFocusSessionId(id);
+        setFocusTab("sessions");
+        setMode("focus");
+      })
+      .catch((e) => pushToast(`Could not open session in ${abs}: ${String(e)}`, "error"));
+  };
 
   const { pushToast } = useHarbor();
   const updateRoot = async (
@@ -241,7 +260,8 @@ export function Home() {
           loading={scanLoading || bookmarksLoading}
           action={
             <span className="text-[12.5px] text-dim">
-              {bookmarked.length} of {projects.length} projects
+              {bookmarked.length + bookmarkedRoots.length} of {projects.length} projects
+              {bookmarkedRoots.length > 0 ? ` · ${bookmarkedRoots.length} folder${bookmarkedRoots.length === 1 ? "" : "s"}` : ""}
             </span>
           }
         >
@@ -254,12 +274,35 @@ export function Home() {
                 </div>
               ))}
             </div>
-          ) : bookmarked.length === 0 ? (
+          ) : bookmarked.length === 0 && bookmarkedRoots.length === 0 ? (
             <p className="text-dim text-[14px] py-1">
-              Star a project in Folders to pin it here for quick access.
+              Star a project or folder in Folders to pin it here for quick access.
             </p>
           ) : (
             <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
+              {bookmarkedRoots.map((abs) => {
+                const label = abs.replace(/^\/Users\/[^/]+/, "~");
+                return (
+                  <div key={abs} className="flex items-center gap-1.5 group min-w-0">
+                    <button
+                      className="p-1 rounded-sm text-warn hover:text-warn transition-colors shrink-0"
+                      title="Remove bookmark"
+                      onClick={() => onToggleBookmark(abs)}
+                    >
+                      <Star size={14} className="fill-warn text-warn" />
+                    </button>
+                    <button
+                      className="flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+                      title={`Open a shell session in ${abs}`}
+                      onClick={() => openRootSession(abs)}
+                    >
+                      <AgentLogo agent={agentForRoot(cfg, abs)} size={16} className="shrink-0" />
+                      <span className="mono text-[14.5px] text-text2 truncate">{label}</span>
+                      <span className="ml-auto text-[12px] text-faint shrink-0">folder</span>
+                    </button>
+                  </div>
+                );
+              })}
               {bookmarked.map((p) => (
                 <ProjectRow
                   key={p.path}
@@ -306,6 +349,41 @@ export function Home() {
               <AddRootButton />
             </div>
           ) : (
+            <>
+            {/* Folder-root chips: click → open a shell session in that folder root;
+                star → bookmark the folder root. */}
+            <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
+              {rootEntries.map(({ key, abs }) => {
+                const starred = bookmarks.includes(abs);
+                const label = key.replace(/^~\//, "") === key ? key.replace(/^\/Users\/[^/]+/, "~") : key;
+                return (
+                  <span
+                    key={`chip-${abs}`}
+                    className={`inline-flex items-center rounded-full border transition-colors ${
+                      starred
+                        ? "border-warn/50 bg-warn/10"
+                        : "border-border bg-panel2/50 hover:border-accent/40"
+                    }`}
+                  >
+                    <button
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-[13px] text-text2 hover:text-accent"
+                      title={`Open a shell session in ${abs}`}
+                      onClick={() => openRootSession(abs)}
+                    >
+                      <AgentLogo agent={agentForRoot(cfg, abs)} size={14} className="shrink-0" />
+                      <span className="mono truncate">{label}</span>
+                    </button>
+                    <button
+                      className="p-1 pr-2 rounded-full text-faint hover:text-warn transition-colors"
+                      title={starred ? `Remove bookmark (${abs})` : `Bookmark folder ${abs}`}
+                      onClick={() => onToggleBookmark(abs)}
+                    >
+                      <Star size={13} className={starred ? "fill-warn text-warn" : ""} />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
             <ul className="space-y-2">
               {rootEntries.map(({ key, abs, config, projects: list }) => {
                 const open = expandedFolders[key] ?? true;
@@ -411,6 +489,7 @@ export function Home() {
                 );
               })}
             </ul>
+            </>
           )}
           <p className="text-[13px] text-dim mt-3">
             Per-folder tracker + planning agent — also editable in Settings (⌘,). Changes apply
