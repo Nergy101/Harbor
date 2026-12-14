@@ -212,10 +212,8 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
         }
         return Some("Go".into());
     }
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        if entries.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".csproj")) {
-            return Some(".NET".into());
-        }
+    if let Some(dn) = detect_dotnet(dir) {
+        return Some(dn);
     }
     if dir.join("Gemfile").exists() {
         let raw = std::fs::read_to_string(dir.join("Gemfile")).unwrap_or_default().to_lowercase();
@@ -252,6 +250,108 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
         return Some("Docker".into());
     }
     None
+}
+
+/// Find `.csproj` files under `dir` (shallow, skipping build dirs).
+fn csproj_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        if depth > 3 {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if p.is_dir() {
+                if matches!(name.as_str(), "bin" | "obj" | "node_modules" | ".git" | "dist") {
+                    continue;
+                }
+                walk(&p, depth + 1, out);
+            } else if name.ends_with(".csproj") {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, 0, &mut out);
+    out.sort();
+    out
+}
+
+/// Classify a .NET project by its `.csproj` SDK and package references:
+/// ASP.NET / Web API, Azure Functions, MCP Server, Blazor, MAUI, WPF, WinForms,
+/// Avalonia, xUnit / NUnit / MSTest test projects, EF Core, Cosmos DB, Console, Library…
+fn detect_dotnet(dir: &Path) -> Option<String> {
+    let files = csproj_files(dir);
+    if files.is_empty() {
+        return None;
+    }
+    // Classify each csproj, then aggregate: prefer a real app/backend type over
+    // test projects when a solution mixes both.
+    let mut kinds: Vec<&'static str> = Vec::new();
+    for f in &files {
+        let Ok(raw) = std::fs::read_to_string(f) else { continue };
+        let low = raw.to_lowercase();
+        let has = |needle: &str| low.contains(needle);
+        let fname = f.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let is_test = has("xunit") || has("nunit") || has("mstest") || has("microsoft.net.test.sdk")
+            || fname.ends_with(".tests.csproj") || fname.contains(".test");
+        let kind = if is_test {
+            if has("xunit") { "xUnit" }
+            else if has("nunit") { "NUnit" }
+            else if has("mstest") { "MSTest" }
+            else { ".NET Tests" }
+        } else if has("microsoft.azure.functions.worker") || has("microsoft.net.sdk.functions") {
+            "Azure Functions"
+        } else if has("modelcontextprotocol") {
+            "MCP Server"
+        } else if has("microsoft.maui") || has("usemaui") {
+            "MAUI"
+        } else if has("microsoft.net.sdk.blazorwebassembly") || has("microsoft.aspnetcore.components") || has("blazor") {
+            "Blazor"
+        } else if has("useavalonia") || has("avalonia") {
+            "Avalonia"
+        } else if has("usewpf") {
+            "WPF"
+        } else if has("usewindowsforms") {
+            "WinForms"
+        } else if has("microsoft.net.sdk.web") || has("microsoft.aspnetcore") || has("swashbuckle") {
+            "ASP.NET"
+        } else if has("microsoft.entityframeworkcore") || has("microsoft.azure.cosmos") {
+            "EF / Data"
+        } else if has("outputtype") && has("exe") {
+            ".NET Console"
+        } else {
+            ".NET"
+        };
+        kinds.push(kind);
+    }
+    if kinds.is_empty() {
+        return Some(".NET".into());
+    }
+    // Priority: backend/app frameworks first, then data, then generic, tests last.
+    let priority = |k: &str| -> u8 {
+        match k {
+            "Azure Functions" => 1,
+            "MCP Server" => 2,
+            "Blazor" => 3,
+            "MAUI" => 4,
+            "WPF" => 5,
+            "WinForms" => 6,
+            "Avalonia" => 7,
+            "ASP.NET" => 8,
+            "EF / Data" => 9,
+            ".NET Console" => 10,
+            ".NET" => 11,
+            "xUnit" => 12,
+            "NUnit" => 13,
+            "MSTest" => 14,
+            ".NET Tests" => 15,
+            _ => 20,
+        }
+    };
+    kinds.sort_by_key(|k| priority(k));
+    Some(kinds[0].to_string())
 }
 
 pub fn scan_project(path: &Path, root: &Path) -> Result<ProjectInfo> {
