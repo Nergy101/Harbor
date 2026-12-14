@@ -497,8 +497,18 @@ async fn agent_task(
         .and_then(|r| r.agent.clone())
         .unwrap_or_else(|| "claude".to_string());
 
-    let info = git::scan_project(&repo, &repo).map_err(|e| e.to_string())?;
-    let summary = repo_state_summary(&repo, &info);
+    // When cwd is a workspace folder root (not itself a git repo) — e.g. the
+    // worktrees review runs in ~/code — there is no single repo state to
+    // summarise; fall back to a plain note and a display name.
+    let info = git::scan_project(&repo, &repo).ok();
+    let summary = info
+        .as_ref()
+        .map(|i| repo_state_summary(&repo, i))
+        .unwrap_or_else(|| "(not a git repository itself — a folder containing projects)".to_string());
+    let display_name = info
+        .as_ref()
+        .map(|i| i.name.clone())
+        .unwrap_or_else(|| cwd.trim_end_matches('/').rsplit('/').next().unwrap_or(&cwd).to_string());
 
     let prompt = match kind.as_str() {
         "ask" => format!(
@@ -547,7 +557,7 @@ async fn agent_task(
                 ));
             }
             format!(
-                "You are helping me tidy up git worktrees for the repository at {cwd}.\n\nWorktrees found:\n{}\n\nInspect them (branches, whether they still have unmerged commits, last activity, whether anything dirty would be lost). Propose which worktrees to REMOVE (outdated: stale, merged, abandoned) and which to KEEP, with one-line reasons. Then list the exact `git worktree remove <path>` (and `git branch -d <branch>`) commands you would run, per worktree. Do NOT actually remove anything yet — wait for my go-ahead.",
+                "You are helping me tidy up git worktrees across the repositories under {cwd}.\n\nWorktrees found:\n{}\n\nInspect them (branches, whether they still have unmerged commits, last activity, whether anything dirty would be lost). Propose which worktrees to REMOVE (outdated: stale, merged, abandoned) and which to KEEP, with one-line reasons. Then list the exact `git worktree remove <path>` (and `git branch -d <branch>`) commands you would run, per worktree. Do NOT actually remove anything yet — wait for my go-ahead.",
                 rows.join("\n")
             )
         }
@@ -570,10 +580,10 @@ async fn agent_task(
     // Take the prompt from stdin? No: interactive agent CLIs accept it as a positional arg.
     args.push(prompt.clone());
     let goal = Some(match kind.as_str() {
-        "ask" => format!("ask agent about {}", info.name),
-        "decide" => format!("clean up {}", info.name),
-        "worktrees" => format!("which worktrees to remove ({})", info.name),
-        _ => format!("agent task ({})", info.name),
+        "ask" => format!("ask agent about {}", display_name),
+        "decide" => format!("clean up {}", display_name),
+        "worktrees" => format!("which worktrees to remove ({})", display_name),
+        _ => format!("agent task ({})", display_name),
     });
     record_history(&state.db, &agent, &cwd, goal.as_deref());
     let session_id = state

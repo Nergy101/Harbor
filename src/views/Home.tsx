@@ -394,6 +394,7 @@ export function Home() {
 
         <BentoCard
           title="Agents"
+          className={cfg?.integrations?.swrm ? "" : "md:col-span-2 min-w-0"}
           loading={sessionsLoading || sessionsFetching}
           action={
             <span className="text-[12.5px] text-dim">

@@ -203,24 +203,27 @@ export function HomeOverview({
 
   /** Spawn the project's agent with a task prompt: `ask` questions or `decide` + clean up. */
   const runAgentTask = async (
-    p: ProjectInfo,
+    cwd: string,
     kind: "ask" | "decide" | "worktrees",
     context?: string,
+    /** Project to select after navigation (null → keep current selection). */
+    project?: ProjectInfo | null,
   ) => {
     if (agentBusy) return;
-    setAgentBusy(`${p.path}:${kind}`);
+    setAgentBusy(`${cwd}:${kind}`);
     try {
-      const res = await api.agentTask(p.path, kind, undefined, context);
+      const res = await api.agentTask(cwd, kind, undefined, context);
       qc.invalidateQueries({ queryKey: ["sessions"] });
       qc.invalidateQueries({ queryKey: ["allHistory"] });
-      selectProject(p);
+      if (project) selectProject(project);
       setFocusSessionId(res.session_id);
       setFocusTab("sessions");
       setMode("focus");
+      const where = cwd.split("/").pop() || cwd;
       if (kind === "decide") {
-        pushToast(`${res.agent} is cleaning up ${p.name}…`, "info");
+        pushToast(`${res.agent} is cleaning up ${where}…`, "info");
       } else if (kind === "worktrees") {
-        pushToast(`${res.agent} is reviewing ${p.name}'s worktrees…`, "info");
+        pushToast(`${res.agent} is reviewing worktrees in ${where}…`, "info");
       }
     } catch (e) {
       pushToast(`Could not start agent: ${String(e)}`, "error");
@@ -362,7 +365,7 @@ export function HomeOverview({
                       className={`${btn} !text-accent !border-accent/40 hover:!bg-accent-soft`}
                       title={`Ask the ${p.name} agent: it asks clarifying questions about the repo state and what to do next`}
                       disabled={!!agentBusy}
-                      onClick={() => runAgentTask(p, "ask")}
+                      onClick={() => runAgentTask(p.path, "ask", undefined, p)}
                     >
                       <MessageSquareText size={12} />
                       {agentBusy === `${p.path}:ask` ? "Starting…" : "Ask agent"}
@@ -450,12 +453,14 @@ export function HomeOverview({
                 disabled={!!agentBusy}
                 onClick={() => {
                   if (agentBusy || !worktrees || worktrees.length === 0) return;
-                  // Prefer the project of the selected project (or the first worktree's owner).
+                  // Run in the folder root itself (e.g. ~/code), not inside a
+                  // project: the agent reviews worktrees across all projects.
                   const owner =
                     projects.find((p) => p.path === selectedProject?.path) ??
                     projects.find((p) => p.path === worktrees[0].project) ??
                     projects[0];
-                  if (owner) {
+                  const rootDir = owner?.root ?? null;
+                  if (rootDir) {
                     const context = worktrees
                       .map(
                         (w) =>
@@ -464,7 +469,8 @@ export function HomeOverview({
                           }`,
                       )
                       .join("\n");
-                    runAgentTask(owner, "worktrees", context);
+                    const owner = projects.find((p) => p.root === rootDir) ?? null;
+                    runAgentTask(rootDir, "worktrees", context, owner);
                   }
                 }}
               >
