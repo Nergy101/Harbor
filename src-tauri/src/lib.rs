@@ -68,6 +68,53 @@ async fn file_diff(path: String, file: String, rev: Option<String>) -> Result<gi
     .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn git_op(path: String, op: String) -> Result<String, String> {
+    let repo = std::path::PathBuf::from(&path);
+    let op_args: Vec<&str> = match op.as_str() {
+        "fetch" => vec!["fetch", "--prune"],
+        "pull" => vec!["pull", "--ff-only"],
+        "push" => vec!["push"],
+        "pull_rebase" => vec!["pull", "--rebase"],
+        other => return Err(format!("unknown git op: {other}")),
+    };
+    tokio::task::spawn_blocking(move || git::run_op(&repo, &op_args).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn git_commit_all(path: String, message: String) -> Result<String, String> {
+    let repo = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || git::commit_all(&repo, &message).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn git_branches(path: String) -> Result<Vec<git::BranchInfo>, String> {
+    let repo = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || git::branches(&repo).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn git_checkout(path: String, branch: String, create: bool) -> Result<String, String> {
+    let repo = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || git::checkout(&repo, &branch, create).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn git_create_pr(path: String) -> Result<String, String> {
+    let repo = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || git::create_pr(&repo).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 // ---------- Worktrees ----------
 
 #[tauri::command]
@@ -137,6 +184,7 @@ async fn spawn_agent(
             .find(|a| !a.starts_with('-'))
             .map(|a| summarize_goal(a))
     });
+    record_history(&state.db, &cli, &cwd, goal.as_deref());
     state
         .procs
         .spawn_with_goal(app, &cli, &cwd, &args, goal)
@@ -175,6 +223,82 @@ async fn session_resize(state: State<'_, AppState>, id: u64, rows: u16, cols: u1
 #[tauri::command]
 async fn kill_session(state: State<'_, AppState>, id: u64) -> Result<(), String> {
     state.procs.kill(id).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct HistoryEntry {
+    cli: String,
+    cwd: String,
+    goal: Option<String>,
+    started_at: i64,
+}
+
+/// Append a spawned session to the persistent history (capped, newest last).
+fn record_history(db: &db::Db, cli: &str, cwd: &str, goal: Option<&str>) {
+    // Only agent CLIs can be resumed; plain shells are noise in the history.
+    if !matches!(cli, "claude" | "vibe" | "codex" | "gemini" | "opencode") {
+        return;
+    }
+    let mut list: Vec<HistoryEntry> = db
+        .get_kv("session_history")
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    list.push(HistoryEntry {
+        cli: cli.to_string(),
+        cwd: cwd.to_string(),
+        goal: goal.map(|s| s.to_string()),
+        started_at: chrono::Utc::now().timestamp(),
+    });
+    if list.len() > 200 {
+        list = list.split_off(list.len() - 200);
+    }
+    if let Ok(raw) = serde_json::to_string(&list) {
+        let _ = db.set_kv("session_history", &raw);
+    }
+}
+
+/// Past sessions for a project (newest first), for the Sessions → History /
+/// Reopen / Fork menu.
+#[tauri::command]
+async fn session_history(state: State<'_, AppState>, cwd: String) -> Result<Vec<HistoryEntry>, String> {
+    let mut list: Vec<HistoryEntry> = state
+        .db
+        .get_kv("session_history")
+        .map_err(|e| e.to_string())?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    list.retain(|h| h.cwd == cwd || h.cwd.starts_with(&format!("{cwd}/")));
+    list.reverse();
+    Ok(list)
+}
+
+/// Resume (or fork) the most recent agent conversation in `cwd`.
+/// Reopen uses `<cli> --continue`; fork adds `--fork-session` (claude only —
+/// vibe falls back to a plain continue).
+#[tauri::command]
+async fn resume_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cli: String,
+    cwd: String,
+    fork: bool,
+) -> Result<u64, String> {
+    let path = std::path::Path::new(&cwd);
+    if !path.is_dir() {
+        return Err(format!("not a directory: {cwd}"));
+    }
+    let mut args: Vec<String> = vec!["--continue".into()];
+    if fork && cli.contains("claude") {
+        args.push("--fork-session".into());
+    }
+    let goal = Some(if fork { format!("fork of last {cli}") } else { format!("resumed {cli}") });
+    record_history(&state.db, &cli, &cwd, goal.as_deref());
+    state
+        .procs
+        .spawn_with_goal(app, &cli, &cwd, &args, goal)
+        .map_err(|e| e.to_string())
 }
 
 // ---------- Open in external apps ----------
@@ -349,6 +473,7 @@ async fn plan_work(
     let mut args: Vec<String> = extra;
     args.push(full_prompt.clone());
     let goal = Some(summarize_goal(&prompt));
+    record_history(&state.db, &agent, &repo_path, goal.as_deref());
     let session_id = state
         .procs
         .spawn_with_goal(app, &agent, &repo_path, &args, goal)
@@ -435,6 +560,60 @@ async fn set_saved_sessions(state: State<'_, AppState>, sessions: Vec<SavedSessi
     Ok(())
 }
 
+// ---------- Trackers (ticket details) ----------
+
+#[derive(serde::Serialize)]
+struct TicketResult {
+    tracker: String,
+    id: String,
+    title: String,
+    state: String,
+    url: Option<String>,
+    body: Option<String>,
+    comments: Vec<String>,
+}
+
+/// Fetch ticket details via the root's configured tracker.
+#[tauri::command]
+async fn fetch_ticket(
+    repo_path: String,
+    number: String,
+    root_key: Option<String>,
+) -> Result<TicketResult, String> {
+    let cfg = config::load_config().map_err(|e| e.to_string())?;
+    let root_key = root_key
+        .filter(|k| cfg.roots.contains_key(k))
+        .or_else(|| root_key_for(&repo_path));
+    let tracker_str = root_key
+        .as_ref()
+        .and_then(|k| cfg.roots.get(k))
+        .and_then(|r| r.tracker.clone())
+        .unwrap_or_else(|| "github".to_string());
+    let kind: adapters::TrackerKind = tracker_str.parse().map_err(|e: String| e)?;
+    let team = root_key
+        .as_ref()
+        .and_then(|k| cfg.roots.get(k))
+        .and_then(|r| r.team.clone());
+    let repo = std::path::PathBuf::from(&repo_path);
+    let id = number.clone();
+    let team2 = team.clone();
+    let issue = tokio::task::spawn_blocking(move || {
+        adapters::tracker::fetch_issue_with(kind, &repo, &id, team2.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    Ok(TicketResult {
+        tracker: tracker_str,
+        id: issue.id,
+        title: issue.title,
+        state: issue.state,
+        url: issue.url,
+        body: issue.body,
+        comments: issue.comments,
+    })
+}
+
 // ---------- Begin work ----------
 
 #[tauri::command]
@@ -454,10 +633,33 @@ pub fn debug_scan() -> Result<usize, String> {
 }
 
 pub fn run() {
+/// Set the macOS dock icon to the Harbor anchor in dev too (in a bundled
+/// release the .icns from tauri.conf.json is used automatically).
+#[cfg(target_os = "macos")]
+fn set_dock_icon() {
+    use objc2::AllocAnyThread;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::{MainThreadMarker, NSData};
+    static ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    unsafe {
+        let data = NSData::dataWithBytes_length(ICON.as_ptr() as *const _, ICON.len());
+        if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+            let app = NSApplication::sharedApplication(mtm);
+            app.setApplicationIconImage(Some(&image));
+        }
+    }
+}
+
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            set_dock_icon();
             // Maximize after creation. On macOS, maximizing programmatically
             // leaves WKWebView's CSS viewport at the pre-maximize size (the
             // page lays out in a narrow strip until the user resizes by hand).
@@ -562,6 +764,8 @@ pub fn run() {
             session_write,
             session_resize,
             kill_session,
+            session_history,
+            resume_session,
             open_in_terminal,
             open_in_editor,
             get_config_text,
@@ -571,6 +775,12 @@ pub fn run() {
             remove_root,
             list_boards,
             set_integration,
+            fetch_ticket,
+            git_op,
+            git_commit_all,
+            git_branches,
+            git_checkout,
+            git_create_pr,
             begin_work_plan,
             plan_work,
             get_bookmarks,

@@ -81,6 +81,13 @@ interface HarborState {
   // Imperative session controls, registered by the mounted Sessions view.
   sessionActions: SessionActions;
   setSessionActions: (a: SessionActions) => void;
+
+  // Last time each session produced output (for "agent waiting" attention).
+  sessionActivity: Record<number, number>;
+  markSessionActivity: (id: number, at?: number) => void;
+  /** Sessions (running agent CLIs) that went quiet while you weren't looking. */
+  attentionSessionIds: Record<number, true>;
+  setSessionAttention: (id: number, on: boolean) => void;
 }
 
 export const useHarbor = create<HarborState>((set, get) => ({
@@ -140,4 +147,16 @@ export const useHarbor = create<HarborState>((set, get) => ({
 
   sessionActions: {},
   setSessionActions: (sessionActions) => set({ sessionActions }),
+
+  sessionActivity: {},
+  markSessionActivity: (id, at = Date.now()) =>
+    set((st) => ({ sessionActivity: { ...st.sessionActivity, [id]: at } })),
+  attentionSessionIds: {},
+  setSessionAttention: (id, on) =>
+    set((st) => {
+      const next = { ...st.attentionSessionIds };
+      if (on) next[id] = true;
+      else delete next[id];
+      return { attentionSessionIds: next };
+    }),
 }));

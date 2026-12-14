@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles, Ticket, Play, Loader2, GitBranch } from "lucide-react";
-import { api, type BeginWorkResult } from "@/lib/tauri";
+import { api, type BeginWorkResult, type TicketResult } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { AgentLogo } from "@/shell/AgentLogo";
 
@@ -28,6 +28,9 @@ export function Plan() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ticketResult, setTicketResult] = useState<BeginWorkResult | null>(null);
+  const [ticketInfo, setTicketInfo] = useState<TicketResult | null>(null);
+  const [ticketLookup, setTicketLookup] = useState<"idle" | "loading" | "error">("idle");
+  const [ticketLookupErr, setTicketLookupErr] = useState<string | null>(null);
 
   // Reset state when switching projects.
   useEffect(() => {
@@ -35,7 +38,27 @@ export function Plan() {
     setPrompt("");
     setError(null);
     setTicketResult(null);
+    setTicketInfo(null);
+    setTicketLookup("idle");
+    setTicketLookupErr(null);
   }, [selectedProject?.path]);
+
+  /** Live ticket details from the project's tracker (GitHub / ADO / Linear). */
+  const lookupTicket = async () => {
+    const number = ticket.trim();
+    if (!number || ticketLookup === "loading") return;
+    setTicketLookup("loading");
+    setTicketLookupErr(null);
+    setTicketInfo(null);
+    try {
+      const info = await api.fetchTicket(selectedProject?.path ?? ".", number, rootEntry?.[0]);
+      setTicketInfo(info);
+      setTicketLookup("idle");
+    } catch (e) {
+      setTicketLookupErr(String(e));
+      setTicketLookup("error");
+    }
+  };
 
   if (!selectedProject) {
     return (
@@ -184,6 +207,12 @@ export function Plan() {
               onChange={(e) => {
                 setTicket(e.target.value);
                 setError(null);
+                setTicketInfo(null);
+                setTicketLookup("idle");
+                setTicketLookupErr(null);
+              }}
+              onBlur={() => {
+                if (ticket.trim() && !ticketInfo) lookupTicket();
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !busy) onTicketSubmit();
@@ -204,6 +233,61 @@ export function Plan() {
             Creates/reuses a branch + worktree for the ticket, gathers repo context, then starts a
             planning session with <span className="mono">{agent}</span>.
           </p>
+          {/* Live ticket preview from the tracker (gh / az boards / Linear GraphQL) */}
+          {ticketLookup === "loading" && (
+            <div className="flex items-center gap-1.5 text-[10.5px] text-dim">
+              <Loader2 size={11} className="animate-spin" /> Fetching ticket from {tracker ?? "tracker"}…
+            </div>
+          )}
+          {ticketLookup === "error" && ticketLookupErr && (
+            <div className="text-[10.5px] text-warn flex items-start gap-1.5">
+              <span className="shrink-0">Ticket lookup:</span>
+              <span className="break-words min-w-0">{ticketLookupErr}</span>
+              <button
+                className="btn-ghost !py-0 !px-1 text-[10px] shrink-0"
+                onClick={lookupTicket}
+              >
+                retry
+              </button>
+            </div>
+          )}
+          {ticketInfo && (
+            <div className="rounded-sm border border-border bg-panel2/40 p-2 text-[11px] space-y-1">
+              <div className="flex items-center gap-1.5">
+                <Ticket size={12} className="text-accent shrink-0" />
+                <span className="text-text font-medium truncate">{ticketInfo.title}</span>
+                <span className="chip !py-0 !px-1.5 text-[9.5px] ml-auto shrink-0">
+                  {ticketInfo.state}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] text-faint">
+                <span className="mono">
+                  {ticketInfo.tracker} · {ticketInfo.id}
+                </span>
+                {ticketInfo.url && (
+                  <a
+                    href={ticketInfo.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent hover:underline ml-auto"
+                  >
+                    open ↗
+                  </a>
+                )}
+              </div>
+              {ticketInfo.body && (
+                <div className="text-[10.5px] text-muted max-h-[110px] overflow-y-auto whitespace-pre-wrap leading-relaxed">
+                  {ticketInfo.body.slice(0, 800)}
+                  {ticketInfo.body.length > 800 ? "…" : ""}
+                </div>
+              )}
+              {ticketInfo.comments.length > 0 && (
+                <div className="text-[10px] text-faint">
+                  {ticketInfo.comments.length} comment{ticketInfo.comments.length > 1 ? "s" : ""}
+                </div>
+              )}
+            </div>
+          )}
           {ticketResult && (
             <div className="mt-2 border-t border-border pt-2.5 text-[11px] space-y-1">
               <div className="flex items-center gap-2">

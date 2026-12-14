@@ -114,12 +114,33 @@ pub fn run(repo_path: &str, number: &str) -> Result<BeginWorkResult> {
 }
 
 fn fetch_ticket_title(
-    _cfg: &crate::config::HarborConfig,
-    _root_key: Option<&str>,
+    cfg: &crate::config::HarborConfig,
+    root_key: Option<&str>,
     number: &str,
 ) -> Result<Option<String>> {
-    // M1: no live tracker call. M3 wires Linear GraphQL / ADO REST / gh here.
-    // Try `gh issue view` for GitHub-style numbers as a zero-config fallback.
+    // Use the root's configured tracker first; fall back to GitHub `gh` for
+    // plain numeric ids (zero-config).
+    let kind = root_key
+        .and_then(|k| crate::adapters::tracker::tracker_for_root(cfg, k));
+    let repo = cfg
+        .roots
+        .get(root_key.unwrap_or(""))
+        .and_then(|_| root_key)
+        .and_then(crate::config::expand_root);
+    let team = root_key
+        .and_then(|k| cfg.roots.get(k))
+        .and_then(|r| r.team.clone());
+    let repo_path = repo.as_deref().unwrap_or_else(|| Path::new("."));
+    match kind {
+        Some(k) => {
+            if let Ok(issue) = crate::adapters::tracker::fetch_issue_with(k, repo_path, number, team.as_deref()) {
+                if !issue.title.trim().is_empty() {
+                    return Ok(Some(issue.title));
+                }
+            }
+        }
+        None => {}
+    }
     if number.chars().all(|c| c.is_ascii_digit()) {
         if let Ok(out) = std::process::Command::new("gh")
             .args(["issue", "view", number, "--json", "title", "--jq", ".title"])

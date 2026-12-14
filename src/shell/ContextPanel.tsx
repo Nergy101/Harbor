@@ -1,25 +1,65 @@
-//! Right context panel — branch / worktrees / actions.
-import { useState } from "react";
+//! Right context panel — project, sessions inspector, git actions, worktrees.
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { open } from "@tauri-apps/plugin-dialog";
 import { useHarbor } from "@/store";
-import { api } from "@/lib/tauri";
-import { ExternalLink, FolderOpen, GitBranch, Plus, TerminalSquare, Trash2 } from "lucide-react";
+import { api, type AgentSession } from "@/lib/tauri";
+import { AgentLogo } from "@/shell/AgentLogo";
+import { isAgentCli, sessionsForProject } from "@/lib/agents";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Copy,
+  ExternalLink,
+  FolderOpen,
+  GitBranch,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Plus,
+  RefreshCw,
+  TerminalSquare,
+  Trash2,
+} from "lucide-react";
+
+function timeAgo(ts: number): string {
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
 
 export function ContextPanel() {
-  const { selectedProject, setMode, setFocusTab, setFocusSessionId, savedSessions, setSavedSessions, pushToast } =
-    useHarbor();
+  const { selectedProject, projects, setMode, setFocusTab, setFocusSessionId, pushToast } = useHarbor();
   const qc = useQueryClient();
   const [newBranch, setNewBranch] = useState("");
   const [busy, setBusy] = useState(false);
+  const [commitMsg, setCommitMsg] = useState("");
+  const [branchSel, setBranchSel] = useState("");
 
   const cwd = selectedProject?.path ?? null;
+
   const { data: worktrees } = useQuery({
     queryKey: ["worktrees", cwd],
     queryFn: () => api.listWorktrees(cwd!),
     enabled: !!cwd,
     refetchInterval: 5000,
   });
+  const { data: branches } = useQuery({
+    queryKey: ["branches", cwd],
+    queryFn: () => api.gitBranches(cwd!),
+    enabled: !!cwd,
+    refetchInterval: 8000,
+  });
+  const { data: sessions } = useQuery({
+    queryKey: ["sessions"],
+    queryFn: api.listSessions,
+    refetchInterval: 1500,
+  });
+
+  useEffect(() => {
+    setBranchSel(selectedProject?.branch ?? "");
+    setCommitMsg("");
+  }, [selectedProject?.path, selectedProject?.branch]);
 
   if (!selectedProject) {
     return (
@@ -29,21 +69,65 @@ export function ContextPanel() {
     );
   }
   const p = selectedProject;
+  const projectSessions: AgentSession[] = sessionsForProject(
+    (sessions ?? []).filter((s) => s.status === "running"),
+    p.path,
+    projects.map((x) => x.path),
+  );
+
+  const git = async (op: "fetch" | "pull" | "push", label: string) => {
+    try {
+      const out = await api.gitOp(p.path, op);
+      qc.invalidateQueries({ queryKey: ["scan"] });
+      qc.invalidateQueries({ queryKey: ["diff", p.path] });
+      qc.invalidateQueries({ queryKey: ["branches", p.path] });
+      pushToast(out ? out.split("\n").slice(-1)[0] : `${label} ok`, "ok");
+    } catch (e) {
+      pushToast(`${label} failed: ${String(e)}`, "error");
+    }
+  };
+
+  const commit = async () => {
+    const msg = commitMsg.trim();
+    if (!msg) return;
+    try {
+      await api.gitCommitAll(p.path, msg);
+      setCommitMsg("");
+      qc.invalidateQueries({ queryKey: ["scan"] });
+      qc.invalidateQueries({ queryKey: ["diff", p.path] });
+      pushToast(`Committed: ${msg.split("\n")[0]}`, "ok");
+    } catch (e) {
+      pushToast(`Commit failed: ${String(e)}`, "error");
+    }
+  };
+
+  const openPr = async () => {
+    try {
+      const url = await api.gitCreatePr(p.path);
+      pushToast(url ? `PR: ${url.split("\n").pop()}` : "PR created", "ok");
+    } catch (e) {
+      pushToast(`Create PR failed: ${String(e)}`, "error");
+    }
+  };
+
+  const switchBranch = async () => {
+    const target = branchSel.trim();
+    if (!target || target === p.branch) return;
+    try {
+      await api.gitCheckout(p.path, target, false);
+      qc.invalidateQueries({ queryKey: ["scan"] });
+      qc.invalidateQueries({ queryKey: ["diff", p.path] });
+      qc.invalidateQueries({ queryKey: ["branches", p.path] });
+      pushToast(`Switched to ${target}`, "ok");
+    } catch (e) {
+      pushToast(`Checkout failed: ${String(e)}`, "error");
+    }
+  };
 
   /** Spawn a shell in `dir` and jump into it (Sessions tab of this project). */
   const newSessionIn = async (dir: string) => {
     try {
       const id = await api.spawnAgent("zsh", dir, ["-l"]);
-      const saved = {
-        id,
-        cli: "zsh",
-        cwd: dir,
-        goal: dir === p.path ? null : `worktree ${dir.split("/").pop()}`,
-        started_at: Math.floor(Date.now() / 1000),
-      };
-      const next = [...savedSessions.filter((s) => s.id !== id), saved];
-      setSavedSessions(next);
-      api.setSavedSessions(next).catch(() => {});
       qc.invalidateQueries({ queryKey: ["sessions"] });
       setFocusSessionId(id);
       setFocusTab("sessions");
@@ -79,16 +163,12 @@ export function ContextPanel() {
     }
   };
 
-  const revealInFinder = async (path: string) => {
-    try {
-      await open({
-        directory: true,
-        multiple: false,
-        defaultPath: path,
-      });
-    } catch {
-      /* dialog cancelled/unsupported; fall back to shell open */
-    }
+  const copySessionInfo = (s: AgentSession) => {
+    const text = `cd ${JSON.stringify(s.cwd)} && ${s.cli}`;
+    navigator.clipboard?.writeText(text).then(
+      () => pushToast("Copied command", "ok"),
+      () => pushToast("Copy failed", "error"),
+    );
   };
 
   const extraWorktrees = (worktrees ?? []).filter(
@@ -97,10 +177,13 @@ export function ContextPanel() {
 
   return (
     <div className="h-full overflow-y-auto p-3 text-[12px]">
+      {/* Project header + quick actions */}
       <div className="card p-3 mb-2">
         <div className="font-semibold text-text mb-1">{p.name}</div>
-        <div className="mono text-[11px] text-faint truncate">{p.path}</div>
-        <div className="flex items-center gap-2 mt-2">
+        <div className="mono text-[11px] text-faint truncate" title={p.path}>
+          {p.path}
+        </div>
+        <div className="flex items-center gap-2 mt-2 flex-wrap">
           <button
             className="btn-ghost !py-0.5 !px-2 text-[10.5px] inline-flex items-center gap-1"
             onClick={() => api.openInEditor(p.path).catch((e) => pushToast(`Editor: ${e}`, "error"))}
@@ -116,25 +199,156 @@ export function ContextPanel() {
           <button
             className="btn-ghost !py-0.5 !px-2 text-[10.5px] inline-flex items-center gap-1"
             title="Reveal in Finder"
-            onClick={() => revealInFinder(p.path)}
+            onClick={() => api.openInTerminal(p.path).catch(() => {})}
           >
             <ExternalLink size={11} /> Finder
           </button>
         </div>
       </div>
 
+      {/* Sessions inspector — live sessions of this project with metadata */}
+      <div className="card p-3 mb-2">
+        <div className="flex items-center gap-1.5 mb-1.5">
+          <span className="text-[10px] uppercase tracking-wide text-faint">Sessions</span>
+          <span className="text-[10px] text-dim ml-auto">{projectSessions.length}</span>
+        </div>
+        {projectSessions.length === 0 ? (
+          <div className="text-[10.5px] text-dim">No running sessions.</div>
+        ) : (
+          <ul className="space-y-1.5">
+            {projectSessions.map((s) => (
+              <li
+                key={s.id}
+                className="rounded-sm border border-border/70 bg-panel2/40 px-1.5 py-1"
+              >
+                <div className="flex items-center gap-1.5">
+                  <AgentLogo agent={s.cli} size={12} className="shrink-0" />
+                  <span className="mono text-[11px] text-text2">{s.cli}</span>
+                  {isAgentCli(s.cli) && (
+                    <span className="chip !py-0 !px-1 text-[9px] text-accent">agent</span>
+                  )}
+                  <span className="ml-auto mono text-[9.5px] text-faint">
+                    {s.pid != null ? `pid ${s.pid}` : "—"}
+                  </span>
+                </div>
+                {s.goal && (
+                  <div className="text-[10px] text-faint truncate mt-0.5" title={s.goal}>
+                    {s.goal}
+                  </div>
+                )}
+                <div className="flex items-center gap-1 mt-1 text-[9.5px] text-dim">
+                  <span>started {timeAgo(s.started_at)}</span>
+                  <button
+                    className="ml-auto p-0.5 rounded-sm text-faint hover:text-accent"
+                    title={`Copy: cd ${s.cwd} && ${s.cli}`}
+                    onClick={() => copySessionInfo(s)}
+                  >
+                    <Copy size={10} />
+                  </button>
+                  <button
+                    className="p-0.5 rounded-sm text-faint hover:text-accent"
+                    title={`Go to this session (${s.cwd})`}
+                    onClick={() => {
+                      setFocusSessionId(s.id);
+                      setFocusTab("sessions");
+                    }}
+                  >
+                    <TerminalSquare size={10} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Branch + git actions */}
       <div className="card p-3 mb-2">
         <div className="text-[10px] uppercase tracking-wide text-faint mb-1.5">Branch</div>
-        <div className="mono text-[11.5px] text-accent">{p.branch ?? "—"}</div>
-        <div className="flex gap-2 mt-2 text-[11px]">
+        <div className="flex items-center gap-1.5">
+          <select
+            className="flex-1 min-w-0 bg-panel2 border border-border rounded-sm text-[10.5px] text-muted px-1.5 py-0.5 outline-none hover:border-border-strong mono"
+            value={branchSel}
+            onChange={(e) => setBranchSel(e.target.value)}
+            title="Switch branch"
+          >
+            {(branches ?? []).length === 0 && <option value={p.branch ?? ""}>{p.branch ?? "—"}</option>}
+            {(branches ?? []).map((b) => (
+              <option key={b.name} value={b.name}>
+                {b.name}
+                {b.current ? " (current)" : ""}
+              </option>
+            ))}
+          </select>
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10px] disabled:opacity-40"
+            disabled={!branchSel || branchSel === p.branch}
+            onClick={switchBranch}
+            title="Checkout selected branch"
+          >
+            Go
+          </button>
+        </div>
+        <div className="flex gap-2 mt-1.5 text-[11px]">
           <span className={p.dirty ? "text-warn" : "text-faint"}>
             {p.dirty ? "dirty" : "clean"}
           </span>
           {p.ahead > 0 && <span className="text-ok">↑{p.ahead}</span>}
           {p.behind > 0 && <span className="text-danger">↓{p.behind}</span>}
         </div>
+        <div className="flex items-center gap-1 mt-2">
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1"
+            onClick={() => git("fetch", "Fetch")}
+            title="git fetch --prune"
+          >
+            <RefreshCw size={10} /> Fetch
+          </button>
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1"
+            onClick={() => git("pull", "Pull")}
+            title="git pull --ff-only"
+          >
+            <ArrowDownToLine size={10} /> Pull
+          </button>
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1"
+            onClick={() => git("push", "Push")}
+            title="git push"
+          >
+            <ArrowUpFromLine size={10} /> Push
+          </button>
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1 ml-auto"
+            onClick={openPr}
+            title="Create a pull request with gh pr create --fill"
+          >
+            <GitPullRequest size={10} /> PR
+          </button>
+        </div>
+        {/* Commit */}
+        <div className="flex items-center gap-1 mt-2">
+          <input
+            value={commitMsg}
+            onChange={(e) => setCommitMsg(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commit();
+            }}
+            placeholder={p.dirty ? "commit message…" : "commit message (nothing to commit)"}
+            className="flex-1 min-w-0 bg-[#050507] border border-border rounded-sm px-1.5 py-0.5 text-[10.5px] text-text outline-none focus:border-accent/50"
+          />
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10px] inline-flex items-center gap-1 disabled:opacity-40"
+            disabled={!commitMsg.trim() || !p.dirty}
+            onClick={commit}
+            title="git add -A && git commit -m"
+          >
+            <GitCommitHorizontal size={11} /> Commit
+          </button>
+        </div>
       </div>
 
+      {/* Worktrees */}
       <div className="card p-3 mb-2">
         <div className="flex items-center gap-1.5 mb-1.5">
           <GitBranch size={11} className="text-faint" />

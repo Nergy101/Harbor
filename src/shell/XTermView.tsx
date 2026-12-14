@@ -8,6 +8,23 @@ import { SearchAddon } from "xterm-addon-search";
 import { listen } from "@tauri-apps/api/event";
 import "xterm/css/xterm.css";
 import { api } from "@/lib/tauri";
+import { useHarbor } from "@/store";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
+
+/** Fire a macOS notification (asks for permission once). */
+export async function notify(title: string, body: string) {
+  try {
+    let granted = await isPermissionGranted();
+    if (!granted) granted = (await requestPermission()) === "granted";
+    if (granted) sendNotification({ title, body });
+  } catch {
+    /* notification unavailable */
+  }
+}
 
 const THEME = {
   background: "#09090b",
@@ -180,6 +197,9 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
       unlisteners.push(
         await listen<string>(`session://output/${id}`, (ev) => {
           const bytes = decodeB64(ev.payload);
+          const st = useHarbor.getState();
+          const last = st.sessionActivity[id] ?? 0;
+          if (Date.now() - last > 800) st.markSessionActivity(id);
           if (ready) term.write(bytes);
           else pending.push(bytes);
         }),

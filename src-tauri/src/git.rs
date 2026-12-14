@@ -489,3 +489,78 @@ fn parse_unified(out: &str, file: &str) -> FileDiff {
     }
     FileDiff { path: file.to_string(), hunks }
 }
+
+/// Run a git subcommand in the repo and return trimmed stdout (or stderr on failure).
+pub fn run_op(path: &Path, args: &[&str]) -> Result<String> {
+    git(path, args)
+}
+
+/// `git add -A && git commit -m <message>`. Returns the short commit output.
+pub fn commit_all(path: &Path, message: &str) -> Result<String> {
+    let msg = message.trim();
+    if msg.is_empty() {
+        anyhow::bail!("commit message is empty");
+    }
+    git(path, &["add", "-A"])?;
+    let out = Command::new("git")
+        .args(["commit", "-m", msg])
+        .current_dir(path)
+        .output()
+        .context("spawn git commit")?;
+    if !out.status.success() {
+        anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BranchInfo {
+    pub name: String,
+    pub current: bool,
+    pub gone: bool,
+}
+
+/// Local branches, current first, then by committerdate desc.
+pub fn branches(path: &Path) -> Result<Vec<BranchInfo>> {
+    let out = git(
+        path,
+        &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"],
+    )?;
+    let current = current_branch(path);
+    Ok(out
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|name| BranchInfo {
+            name: name.to_string(),
+            current: Some(name.to_string()) == current,
+            gone: false,
+        })
+        .collect())
+}
+
+/// Switch to an existing local branch (or create it from the current HEAD with `-b`).
+pub fn checkout(path: &Path, branch: &str, create: bool) -> Result<String> {
+    let b = branch.trim();
+    if b.is_empty() {
+        anyhow::bail!("branch name is empty");
+    }
+    let out = if create {
+        git(path, &["checkout", "-b", b])?
+    } else {
+        git(path, &["checkout", b])?
+    };
+    Ok(out)
+}
+
+/// Create a PR via the GitHub CLI (`gh pr create --fill`). Returns the PR URL.
+pub fn create_pr(path: &Path) -> Result<String> {
+    let out = Command::new("gh")
+        .args(["pr", "create", "--fill"])
+        .current_dir(path)
+        .output()
+        .context("spawn gh")?;
+    if !out.status.success() {
+        anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}

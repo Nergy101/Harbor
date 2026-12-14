@@ -11,6 +11,21 @@ pub struct HarborConfig {
     /// Optional integrations — all off by default.
     #[serde(default)]
     pub integrations: Integrations,
+    /// Tracker credentials (optional — GitHub/ADO use the gh/az CLIs).
+    #[serde(default)]
+    pub trackers: Trackers,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Trackers {
+    #[serde(default)]
+    pub linear: LinearConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct LinearConfig {
+    /// Linear personal API key (else LINEAR_API_KEY env var).
+    pub api_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -118,6 +133,7 @@ pub fn default_config() -> HarborConfig {
     HarborConfig {
         roots,
         integrations: Integrations::default(),
+        trackers: Trackers::default(),
     }
 }
 

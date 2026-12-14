@@ -5,11 +5,11 @@
 //! `+ New` starts another shell or agent session in the project directory.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Plus, Square, TerminalSquare, X } from "lucide-react";
+import { ChevronDown, History, Plus, RotateCcw, Split, Square, TerminalSquare, X } from "lucide-react";
 import { api, type AgentSession, type SavedSession } from "@/lib/tauri";
-import { XTermView } from "@/shell/XTermView";
+import { XTermView, notify } from "@/shell/XTermView";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { agentForProject, sessionsForProject } from "@/lib/agents";
+import { agentForProject, isAgentCli, sessionsForProject } from "@/lib/agents";
 import { useHarbor } from "@/store";
 
 interface SessionTab {
@@ -31,10 +31,15 @@ export function Sessions() {
     setSavedSessions,
     pushToast,
     setSessionActions,
+    sessionActivity,
+    attentionSessionIds,
+    setSessionAttention,
   } = useHarbor();
   const qc = useQueryClient();
   const [activeId, setActiveId] = useState<number | null>(focusSessionId);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -159,15 +164,25 @@ export function Sessions() {
     return () => clearTimeout(t);
   }, [activeId]);
 
-  // Close the + menu on outside click.
+  // Close the + / history menus on outside click.
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !historyOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+      if (menuOpen && menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+      if (historyOpen && historyRef.current && !historyRef.current.contains(e.target as Node))
+        setHistoryOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     return () => window.removeEventListener("mousedown", onDown);
-  }, [menuOpen]);
+  }, [menuOpen, historyOpen]);
+
+  // Past sessions in this project (for Reopen / Fork).
+  const { data: history } = useQuery({
+    queryKey: ["sessionHistory", cwd],
+    queryFn: () => api.sessionHistory(cwd!),
+    enabled: !!cwd,
+    refetchInterval: historyOpen ? 3000 : false,
+  });
 
   // Ordered tabs: explicit order first (filtered to existing), then any
   // remaining tabs (in arrival order) at the end.
@@ -194,7 +209,50 @@ export function Sessions() {
     if (added.length > 0) setOrder([...order, ...added]);
   }, [tabs, order]);
 
+  // Agent CLIs don't "exit" when they finish: they go quiet and wait for input.
+  // If a running agent session in this project produced output and then has
+  // been silent for a while (and its tab isn't the active one), flag the tab
+  // with an amber dot and send a system notification.
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const st = useHarbor.getState();
+      for (const t of orderedTabs) {
+        if (!isAgentCli(t.cli)) continue;
+        const last = st.sessionActivity[t.id];
+        if (!last) continue;
+        const quiet = now - last > 12000;
+        if (t.id === activeId) {
+          if (st.attentionSessionIds[t.id]) st.setSessionAttention(t.id, false);
+          continue;
+        }
+        if (quiet && !st.attentionSessionIds[t.id]) {
+          st.setSessionAttention(t.id, true);
+          notify(
+            `${t.cli} is waiting`,
+            `${selectedProject?.name ?? t.cli}${t.title ? ` — ${t.title}` : ""}`,
+          );
+        }
+      }
+    };
+    const timer = setInterval(tick, 1500);
+    return () => clearInterval(timer);
+  }, [orderedTabs, activeId, selectedProject?.name]);
+
   const active = orderedTabs.find((t) => t.id === activeId) ?? orderedTabs[0] ?? null;
+
+  const adoptSession = async (id: number) => {
+    setOrder((prev) => {
+      if (prev.includes(id)) return prev;
+      const after = insertAfterRef.current;
+      const at = after == null ? -1 : prev.indexOf(after);
+      if (at === -1) return [...prev, id];
+      return [...prev.slice(0, at + 1), id, ...prev.slice(at + 1)];
+    });
+    await qc.invalidateQueries({ queryKey: ["sessions"] });
+    setActiveId(id);
+    setFocusSessionId(id);
+  };
 
   const spawn = async (cli: string, args: string[], goal?: string) => {
     if (!cwd) return;
@@ -205,19 +263,30 @@ export function Sessions() {
     insertAfterRef.current = active?.id ?? null;
     try {
       const id = await api.spawnAgent(cli, cwd, args, goal);
-      setOrder((prev) => {
-        if (prev.includes(id)) return prev;
-        const after = insertAfterRef.current;
-        const at = after == null ? -1 : prev.indexOf(after);
-        if (at === -1) return [...prev, id];
-        return [...prev.slice(0, at + 1), id, ...prev.slice(at + 1)];
-      });
-      await qc.invalidateQueries({ queryKey: ["sessions"] });
-      setActiveId(id);
-      setFocusSessionId(id);
+      await adoptSession(id);
     } catch (e) {
       setErr(String(e));
       pushToast(`Could not start session: ${String(e)}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Reopen (resume last conversation) or fork it in this project. */
+  const resume = async (cli: string, fork: boolean) => {
+    if (!cwd) return;
+    setBusy(true);
+    setErr(null);
+    setMenuOpen(false);
+    setHistoryOpen(false);
+    insertAfterRef.current = active?.id ?? null;
+    try {
+      const id = await api.resumeSession(cli, cwd, fork);
+      await adoptSession(id);
+      qc.invalidateQueries({ queryKey: ["sessionHistory", cwd] });
+    } catch (e) {
+      setErr(String(e));
+      pushToast(`Could not resume ${cli}: ${String(e)}`, "error");
     } finally {
       setBusy(false);
     }
@@ -345,7 +414,10 @@ export function Sessions() {
               <span className="mono text-[9.5px] text-faint tabular-nums">{i + 1}</span>
             )}
             <span
-              className={`w-1.5 h-1.5 rounded-full ${t.running ? "bg-ok" : "bg-dim"}`}
+              className={`w-1.5 h-1.5 rounded-full ${
+                attentionSessionIds[t.id] ? "bg-warn animate-pulse" : t.running ? "bg-ok" : "bg-dim"
+              }`}
+              title={attentionSessionIds[t.id] ? "Agent is waiting for input" : undefined}
             />
             <AgentLogo agent={t.cli} size={13} />
             <span className="mono">{t.cli}</span>
@@ -366,6 +438,64 @@ export function Sessions() {
         ))}
 
       </div>
+        {/* History (reopen / fork last session) */}
+        <div className="absolute right-[72px] top-1/2 -translate-y-1/2" ref={historyRef}>
+          <button
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
+            disabled={busy}
+            onClick={() => {
+              setMenuOpen(false);
+              setHistoryOpen((o) => !o);
+            }}
+            title="Reopen or fork a previous session"
+          >
+            <History size={12} />
+            History
+            <ChevronDown size={10} className="text-faint" />
+          </button>
+          {historyOpen && (
+            <div className="absolute right-0 top-full mt-1 z-20 w-[280px] max-h-[300px] overflow-y-auto card p-1 shadow-lg shadow-black/40">
+              {!history || history.length === 0 ? (
+                <div className="px-2 py-2 text-[11px] text-dim">No previous sessions in this project.</div>
+              ) : (
+                history.slice(0, 20).map((h, i) => (
+                  <div
+                    key={`${h.cli}-${h.started_at}-${i}`}
+                    className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm hover:bg-panel2"
+                  >
+                    <AgentLogo agent={h.cli} size={13} />
+                    <span className="mono text-[11px] text-text2 shrink-0">{h.cli}</span>
+                    <span className="truncate text-[10.5px] text-faint min-w-0" title={h.goal ?? h.cwd}>
+                      {h.goal ?? h.cwd}
+                    </span>
+                    <span className="ml-auto flex items-center gap-0.5 shrink-0">
+                      {isAgentCli(h.cli) ? (
+                        <button
+                          className="p-1 rounded-sm text-faint hover:text-accent hover:bg-panel"
+                          title={`Reopen: ${h.cli} --continue`}
+                          onClick={() => resume(h.cli, false)}
+                        >
+                          <RotateCcw size={11} />
+                        </button>
+                      ) : (
+                        <span className="text-[9.5px] text-dim">shell</span>
+                      )}
+                      {h.cli.includes("claude") && (
+                        <button
+                          className="p-1 rounded-sm text-faint hover:text-accent hover:bg-panel"
+                          title={`Fork: ${h.cli} --continue --fork-session`}
+                          onClick={() => resume(h.cli, true)}
+                        >
+                          <Split size={11} />
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
         {/* + New session */}
         <div className="absolute right-2 top-1/2 -translate-y-1/2 group/new" ref={menuRef}>
           <button
@@ -457,6 +587,15 @@ export function Sessions() {
                 <TerminalSquare size={12} />
                 Open shell
               </button>
+              {history && history.length > 0 && (
+                <button
+                  className="btn-ghost !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1"
+                  onClick={() => resume(history[0].cli, false)}
+                >
+                  <RotateCcw size={12} />
+                  Resume last {history[0].cli}
+                </button>
+              )}
               <button
                 className="btn-ghost !py-1 !px-2.5 text-[11px]"
                 onClick={() => setFocusTab("plan")}

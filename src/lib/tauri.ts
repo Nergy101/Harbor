@@ -70,6 +70,33 @@ export interface RepoDiff {
   error: string | null;
 }
 
+export interface BranchInfo {
+  name: string;
+  current: boolean;
+  gone: boolean;
+}
+
+export interface HistoryEntry {
+  cli: string;
+  cwd: string;
+  goal: string | null;
+  started_at: number;
+}
+
+export interface TicketResult {
+  tracker: string;
+  id: string;
+  title: string;
+  state: string;
+  url: string | null;
+  body: string | null;
+  comments: string[];
+}
+
+export interface TrackersConfig {
+  linear: { api_key: string | null };
+}
+
 export interface SavedSession {
   id: number;
   cli: string;
@@ -108,6 +135,7 @@ export interface Integrations {
 export interface HarborConfig {
   roots: Record<string, RootConfig>;
   integrations: Integrations;
+  trackers: TrackersConfig;
 }
 
 export interface PlanWorkResult {
@@ -168,6 +196,19 @@ export const api = {
     invoke<void>("set_root", { path, tracker, agent, args: args ?? null }),
   removeRoot: (path: string) => invoke<void>("remove_root", { path }),
   listBoards: () => invoke<SwrmBoard[]>("list_boards"),
+  fetchTicket: (repoPath: string, number: string, rootKey?: string) =>
+    invoke<TicketResult>("fetch_ticket", { repoPath, number, rootKey: rootKey ?? null }),
+  gitOp: (path: string, op: "fetch" | "pull" | "push" | "pull_rebase") =>
+    invoke<string>("git_op", { path, op }),
+  gitCommitAll: (path: string, message: string) =>
+    invoke<string>("git_commit_all", { path, message }),
+  gitBranches: (path: string) => invoke<BranchInfo[]>("git_branches", { path }),
+  gitCheckout: (path: string, branch: string, create: boolean) =>
+    invoke<string>("git_checkout", { path, branch, create }),
+  gitCreatePr: (path: string) => invoke<string>("git_create_pr", { path }),
+  sessionHistory: (cwd: string) => invoke<HistoryEntry[]>("session_history", { cwd }),
+  resumeSession: (cli: string, cwd: string, fork: boolean) =>
+    invoke<number>("resume_session", { cli, cwd, fork }),
   setIntegration: (name: string, enabled: boolean) =>
     invoke<void>("set_integration", { name, enabled }),
   beginWorkPlan: (repoPath: string, number: string) =>
