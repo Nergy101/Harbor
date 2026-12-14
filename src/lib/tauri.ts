@@ -101,8 +101,13 @@ export interface RootConfig {
   args: string | null;
 }
 
+export interface Integrations {
+  swrm: boolean;
+}
+
 export interface HarborConfig {
   roots: Record<string, RootConfig>;
+  integrations: Integrations;
 }
 
 export interface PlanWorkResult {
@@ -163,6 +168,8 @@ export const api = {
     invoke<void>("set_root", { path, tracker, agent, args: args ?? null }),
   removeRoot: (path: string) => invoke<void>("remove_root", { path }),
   listBoards: () => invoke<SwrmBoard[]>("list_boards"),
+  setIntegration: (name: string, enabled: boolean) =>
+    invoke<void>("set_integration", { name, enabled }),
   beginWorkPlan: (repoPath: string, number: string) =>
     invoke<BeginWorkResult>("begin_work_plan", { repoPath, number }),
   planWork: (repoPath: string, prompt: string, ticket?: string, rootKey?: string) =>

@@ -8,6 +8,17 @@ use std::path::{Path, PathBuf};
 pub struct HarborConfig {
     #[serde(default)]
     pub roots: HashMap<String, RootConfig>,
+    /// Optional integrations — all off by default.
+    #[serde(default)]
+    pub integrations: Integrations,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Integrations {
+    /// swrm (swarmboard) kanban: reads `~/.swarmboard/boards.json` and
+    /// `~/.kanban/kanban.db`. Off by default.
+    #[serde(default)]
+    pub swrm: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -104,7 +115,10 @@ pub fn default_config() -> HarborConfig {
             args: None,
         },
     );
-    HarborConfig { roots }
+    HarborConfig {
+        roots,
+        integrations: Integrations::default(),
+    }
 }
 
 /// Expand `~/...` in a root key to an absolute path.

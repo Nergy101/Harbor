@@ -147,6 +147,42 @@ export function Settings() {
           </p>
         </div>
 
+        {/* Integrations — optional, off by default */}
+        <div className="px-4 py-3 border-b border-border shrink-0">
+          <div className="text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold mb-2">
+            Integrations
+          </div>
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[#22d3ee]"
+              checked={!!cfg?.integrations?.swrm}
+              onChange={async (e) => {
+                const enabled = e.target.checked;
+                try {
+                  await api.setIntegration("swrm", enabled);
+                  refresh();
+                  qc.invalidateQueries({ queryKey: ["boards"] });
+                  useHarbor.getState().pushToast(
+                    enabled ? "swrm integration enabled" : "swrm integration disabled",
+                    "ok",
+                  );
+                } catch (err) {
+                  useHarbor.getState().pushToast(`Could not update integration: ${err}`, "error");
+                }
+              }}
+            />
+            <span>
+              <span className="text-[12px] text-text">swrm (swarmboard) kanban boards</span>
+              <span className="block text-[10.5px] text-dim">
+                Reads boards registered in <span className="mono">~/.swarmboard/boards.json</span>{" "}
+                (or <span className="mono">~/.kanban/kanban.db</span>). Off by default — when
+                disabled, Harbor shows no boards or cards.
+              </span>
+            </span>
+          </label>
+        </div>
+
         {/* Raw config editor (advanced) */}
         <div className="flex-1 min-h-0 border-b border-border">
           <textarea

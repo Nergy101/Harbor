@@ -65,11 +65,12 @@ export function TopStrip() {
           {mode === "home" ? "Home" : "Focus"}
         </span>
         <button
-          className="p-1.5 rounded-sm text-faint hover:text-text hover:bg-panel transition-colors"
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-sm border border-border bg-panel text-[11px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
           onClick={() => setSettingsOpen(true)}
-          title="Settings (⌘,)"
+          title="Open settings (⌘,)"
         >
-          <Settings size={14} />
+          <Settings size={12} />
+          <span>Settings</span>
         </button>
       </div>
     </div>

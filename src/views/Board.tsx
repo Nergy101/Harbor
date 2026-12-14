@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, User } from "lucide-react";
 import { api, type BoardCard } from "@/lib/tauri";
+import { useHarbor } from "@/store";
 import { Spinner } from "@/shell/BentoCard";
 
 const COLUMN_ORDER = ["backlog", "todo", "in_progress", "in-progress", "doing", "review", "blocked", "done", "archived"];
@@ -19,6 +20,8 @@ function prettyColumn(col: string): string {
 }
 
 export function Board() {
+  const { setSettingsOpen } = useHarbor();
+  const { data: config } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const { data: boards, isLoading, isFetching, refetch, error } = useQuery({
     queryKey: ["boards"],
     queryFn: api.listBoards,
@@ -58,13 +61,20 @@ export function Board() {
   }
 
   if (!boards || boards.length === 0) {
+    const swrmEnabled = !!config?.integrations?.swrm;
     return (
-      <div className="h-[60vh] flex flex-col items-center justify-center gap-1 text-dim text-[12px] text-center p-4">
-        <span>No swrm boards found.</span>
-        <span className="text-faint text-[11px]">
-          Register a board in <span className="mono">~/.swarmboard/boards.json</span>, or create a
-          board in <span className="mono">~/.kanban/kanban.db</span>.
+      <div className="h-[60vh] flex flex-col items-center justify-center gap-1.5 text-dim text-[12px] text-center p-4">
+        <span>{swrmEnabled ? "No swrm boards found." : "swrm integration is off."}</span>
+        <span className="text-faint text-[11px] max-w-[420px]">
+          {swrmEnabled
+            ? "Register a board in ~/.swarmboard/boards.json, or create a board in ~/.kanban/kanban.db."
+            : "swrm (swarmboard) kanban is an optional integration, disabled by default. Enable it in Settings to see boards and cards here."}
         </span>
+        {!swrmEnabled && (
+          <button className="btn-ghost !py-1 !px-2.5 text-[11px]" onClick={() => setSettingsOpen(true)}>
+            Open Settings
+          </button>
+        )}
       </div>
     );
   }

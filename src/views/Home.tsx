@@ -476,6 +476,16 @@ export function Home() {
               <Spinner size={11} />
               <div className="h-2.5 w-32 rounded bg-panel2 animate-pulse" />
             </div>
+          ) : !cfg?.integrations?.swrm ? (
+            <p className="text-dim text-[12px]">
+              swrm (swarmboard) integration is off.{" "}
+              <button
+                className="text-accent hover:underline"
+                onClick={() => useHarbor.getState().setSettingsOpen(true)}
+              >
+                Enable in Settings
+              </button>
+            </p>
           ) : (boards ?? []).length === 0 ? (
             <p className="text-dim text-[12px]">No swrm boards registered.</p>
           ) : (
@@ -511,12 +521,14 @@ export function Home() {
               </div>
               <div className="text-faint text-[10.5px] uppercase">agents</div>
             </div>
-            <div>
-              <div className="mono text-lg text-text">
-                {(boards ?? []).reduce((a, b) => a + b.cards.length, 0)}
+            {cfg?.integrations?.swrm && (
+              <div>
+                <div className="mono text-lg text-text">
+                  {(boards ?? []).reduce((a, b) => a + b.cards.length, 0)}
+                </div>
+                <div className="text-faint text-[10.5px] uppercase">swrm cards</div>
               </div>
-              <div className="text-faint text-[10.5px] uppercase">cards</div>
-            </div>
+            )}
           </div>
         </BentoCard>
       </div>

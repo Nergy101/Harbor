@@ -380,10 +380,27 @@ async fn set_bookmarks(state: State<'_, AppState>, paths: Vec<String>) -> Result
 
 // ---------- Boards ----------
 
+/// Boards from the swrm integration. Returns an empty list unless the user
+/// enabled the (optional, off-by-default) `integrations.swrm` setting.
 #[tauri::command]
 async fn list_boards() -> Result<Vec<adapters::SwrmBoard>, String> {
+    let cfg = config::load_config().unwrap_or_default();
+    if !cfg.integrations.swrm {
+        return Ok(Vec::new());
+    }
     let adapter = adapters::SwrmBoardAdapter::default();
     adapter.boards().await.map_err(|e| e.to_string())
+}
+
+/// Toggle an optional integration in config.toml (`integrations.<name>`).
+#[tauri::command]
+async fn set_integration(name: String, enabled: bool) -> Result<(), String> {
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    match name.as_str() {
+        "swrm" => cfg.integrations.swrm = enabled,
+        other => return Err(format!("unknown integration: {other}")),
+    }
+    config::save_config(&cfg).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -553,6 +570,7 @@ pub fn run() {
             set_root,
             remove_root,
             list_boards,
+            set_integration,
             begin_work_plan,
             plan_work,
             get_bookmarks,
