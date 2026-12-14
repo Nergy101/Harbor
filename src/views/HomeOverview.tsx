@@ -6,7 +6,6 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ExternalLink,
-  GitBranch,
   GitCompare,
   MessageSquareText,
   RotateCcw,
@@ -101,18 +100,12 @@ export function HomeOverview({
     setMode,
     pushToast,
     setSettingsOpen,
-    selectedProject,
-  } = useHarbor();
+    } = useHarbor();
   const qc = useQueryClient();
   const [agentBusy, setAgentBusy] = useState<string | null>(null);
 
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const { data: sessions } = useQuery({ queryKey: ["sessions"], queryFn: api.listSessions, refetchInterval: 3000 });
-  const { data: worktrees, isLoading: wtLoading } = useQuery({
-    queryKey: ["allWorktrees"],
-    queryFn: api.allWorktrees,
-    refetchInterval: 15000,
-  });
   const { data: history, isLoading: histLoading } = useQuery({
     queryKey: ["allHistory"],
     queryFn: api.allHistory,
@@ -435,97 +428,6 @@ export function HomeOverview({
               );
             })}
           </ul>
-        )}
-      </BentoCard>
-
-      {/* Worktrees across all projects */}
-      <BentoCard
-        title="Worktrees"
-        className="min-w-0"
-        loading={wtLoading}
-        action={
-          worktrees && worktrees.length > 0 ? (
-            <span className="flex items-center gap-2">
-              <span className="text-[12.5px] text-dim">{worktrees.length}</span>
-              <button
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-accent/40 bg-accent-soft text-[12.5px] text-accent hover:border-accent transition-colors disabled:opacity-50"
-                title="Start an agent session that reviews the worktrees, proposes which are outdated to remove and which to keep — and waits for your go-ahead"
-                disabled={!!agentBusy}
-                onClick={() => {
-                  if (agentBusy || !worktrees || worktrees.length === 0) return;
-                  // Run in the folder root itself (e.g. ~/code), not inside a
-                  // project: the agent reviews worktrees across all projects.
-                  const owner =
-                    projects.find((p) => p.path === selectedProject?.path) ??
-                    projects.find((p) => p.path === worktrees[0].project) ??
-                    projects[0];
-                  const rootDir = owner?.root ?? null;
-                  if (rootDir) {
-                    const context = worktrees
-                      .map(
-                        (w) =>
-                          `- ${w.project_name} (${w.project}): branch ${w.branch || "(detached)"}, path ${w.path}, ${
-                            w.dirty ? "DIRTY (uncommitted changes)" : "clean"
-                          }`,
-                      )
-                      .join("\n");
-                    const owner = projects.find((p) => p.root === rootDir) ?? null;
-                    runAgentTask(rootDir, "worktrees", context, owner);
-                  }
-                }}
-              >
-                <Sparkles size={13} />
-                {agentBusy?.endsWith(":worktrees") ? "Asking…" : "Ask agent which to remove"}
-              </button>
-            </span>
-          ) : undefined
-        }
-      >
-        {wtLoading ? (
-          <div className="flex items-center gap-2 py-1">
-            <Spinner size={12} />
-            <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
-          </div>
-        ) : !worktrees || worktrees.length === 0 ? (
-          <p className="text-dim text-[14px] py-1">
-            No extra worktrees. Create one from a project's context panel (right side, Worktrees).
-          </p>
-        ) : (
-          <ul className="space-y-1">
-            {worktrees.map((w) => (
-              <li key={w.path} className="flex items-center gap-2 py-1 min-w-0">
-                <GitBranch size={14} className="text-faint shrink-0" />
-                <span className="mono text-[13px] text-text2 shrink-0">{w.branch || w.path}</span>
-                <span className="text-[13px] text-faint truncate min-w-0">{w.project_name}</span>
-                {w.dirty && (
-                  <span className="w-2 h-2 rounded-full bg-warn shrink-0" title="uncommitted changes" />
-                )}
-                <span className="ml-auto flex items-center gap-1 shrink-0">
-                  <button className={btn} title="Start a shell session in this worktree" onClick={() => openSession(w.path)}>
-                    <TerminalSquare size={12} /> Shell
-                  </button>
-                  <button
-                    className={btn}
-                    title="Show in project (Diff)"
-                    onClick={() => {
-                      const owner = projects.find((p) => p.path === w.project);
-                      if (owner) selectProject(owner);
-                      setFocusTab("diff");
-                    }}
-                  >
-                    <ExternalLink size={12} />
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {worktrees && worktrees.length > 0 && (
-          <p className="text-[12px] text-dim mt-3">
-            <span className="text-muted">Ask agent which to remove</span> opens a session with a
-            prompt to review the worktrees and propose which are outdated to remove and which to
-            keep (it won't remove anything without your go-ahead).
-          </p>
         )}
       </BentoCard>
 

@@ -9,6 +9,7 @@ import { BentoCard, Spinner } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
 import { HomeOverview } from "@/views/HomeOverview";
 import { HomeQuickActions } from "@/views/HomeQuickActions";
+import { HomeWorktrees } from "@/views/HomeWorktrees";
 import { AgentLogo } from "@/shell/AgentLogo";
 import {
   agentForProject,
@@ -504,11 +505,11 @@ export function Home() {
           </BentoCard>
         )}
 
-        {/* Overview cards: stat tiles · Needs attention · Recent activity · Worktrees · Stacks */}
+        {/* Overview cards: stat tiles · Needs attention · Recent activity · Stacks */}
         <HomeOverview projects={projects} scanLoading={scanLoading} />
 
-        {/* Quick actions — pinned commands run as shell sessions */}
-        <BentoCard title="Quick actions" className="md:col-span-2" loading={scanLoading}>
+        {/* Quick actions — sits next to Stacks (same row on md+) */}
+        <BentoCard title="Quick actions" className="min-w-0" loading={scanLoading}>
           {scanLoading ? (
             <div className="flex items-center gap-2 py-1">
               <Spinner size={12} />
@@ -518,6 +519,9 @@ export function Home() {
             <HomeQuickActions projects={projects} />
           )}
         </BentoCard>
+
+        {/* Worktrees — full width at the bottom, grouped per configured folder */}
+        <HomeWorktrees projects={projects} />
       </div>
     </div>
   );

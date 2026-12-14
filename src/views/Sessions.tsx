@@ -122,6 +122,23 @@ export function Sessions() {
     );
   }, [allSessions, cwd, allPaths]);
 
+  // A session started outside any project (e.g. Home's worktree cleanup runs
+  // the agent in a folder root like ~/code) still gets a tab here while it is
+  // running and focused — it is "pinned" by focusSessionId.
+  const pinnedSessions: AgentSession[] = useMemo(() => {
+    if (focusSessionId == null) return [];
+    return (allSessions ?? []).filter(
+      (s) =>
+        s.id === focusSessionId &&
+        s.status === "running" &&
+        !projectSessions.some((x) => x.id === s.id),
+    );
+  }, [allSessions, focusSessionId, projectSessions]);
+  const visibleSessions = useMemo(
+    () => [...projectSessions, ...pinnedSessions],
+    [projectSessions, pinnedSessions],
+  );
+
   // Plan metadata (title) by session id for this project.
   const planBySession = useMemo(() => {
     const m = new Map<number, string>();
@@ -133,19 +150,23 @@ export function Sessions() {
 
   const tabs: SessionTab[] = useMemo(
     () =>
-      projectSessions.map((s) => ({
-        id: s.id,
-        cli: s.cli,
-        title: planBySession.get(s.id) ?? s.goal ?? "",
-        running: true,
-      })),
-    [projectSessions, planBySession],
+      visibleSessions.map((s) => {
+        let title = planBySession.get(s.id) ?? s.goal ?? "";
+        if (!cwd || sessionsForProject([s], cwd, allPaths).length === 0) {
+          // Foreign (root-level) session — prefix with where it actually lives.
+          const folder = s.cwd.split("/").pop() || s.cwd;
+          title = title ? `${title} · ${folder}` : `${s.cli} · ${folder}`;
+        }
+        return { id: s.id, cli: s.cli, title, running: true };
+      }),
+    [visibleSessions, planBySession, cwd, allPaths],
   );
 
-  // Reset selection when switching projects.
+  // Reset the active tab when switching projects (focusSessionId is cleared
+  // by selectProject itself; callers that immediately set a new focusSessionId
+  // win and the effect below activates it).
   useEffect(() => {
-    setActiveId(null);
-    setFocusSessionId(null);
+    setActiveId(focusSessionId);
     setMenuOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cwd]);

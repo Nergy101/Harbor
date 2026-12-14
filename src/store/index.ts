@@ -130,7 +130,16 @@ export const useHarbor = create<HarborState>((set, get) => ({
   setProjects: (projects) => set({ projects }),
 
   selectedProject: null,
-  selectProject: (selectedProject) => set({ selectedProject, mode: selectedProject ? "focus" : "home" }),
+  selectProject: (selectedProject) =>
+    set((st) => ({
+      selectedProject,
+      mode: selectedProject ? "focus" : "home",
+      // Switching to a different project drops the remembered focus session
+      // (it belonged to the old project). Same-tick callers that set a new
+      // focusSessionId right after this still win.
+      focusSessionId:
+        st.selectedProject?.path === selectedProject?.path ? st.focusSessionId : null,
+    })),
 
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
