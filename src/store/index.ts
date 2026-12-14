@@ -1,6 +1,23 @@
 //! Global UI state — zustand.
 import { create } from "zustand";
-import type { ProjectInfo } from "@/lib/tauri";
+import type { ProjectInfo, SavedSession } from "@/lib/tauri";
+
+export type ToastKind = "info" | "ok" | "error";
+export interface Toast {
+  id: number;
+  kind: ToastKind;
+  text: string;
+}
+
+/** Imperative actions registered by the Sessions view so global UI (palette,
+ * shortcuts, Home) can drive terminals without owning their state. */
+export interface SessionActions {
+  newShell?: () => void;
+  newAgent?: (cli?: string) => void;
+  closeActive?: () => void;
+  gotoTab?: (index: number) => void;
+  tabCount?: () => number;
+}
 
 export type Mode = "home" | "focus";
 
@@ -47,6 +64,23 @@ interface HarborState {
   // (e.g. the Home Agents card "go into" button).
   focusSessionId: number | null;
   setFocusSessionId: (id: number | null) => void;
+
+  // Toast notifications (bottom-right status strip).
+  toasts: Toast[];
+  pushToast: (text: string, kind?: ToastKind) => void;
+  dismissToast: (id: number) => void;
+
+  // Keyboard shortcuts cheatsheet overlay.
+  cheatsheetOpen: boolean;
+  setCheatsheetOpen: (open: boolean) => void;
+
+  // Sessions remembered across restarts (persisted in harbor.db via kv).
+  savedSessions: SavedSession[];
+  setSavedSessions: (s: SavedSession[]) => void;
+
+  // Imperative session controls, registered by the mounted Sessions view.
+  sessionActions: SessionActions;
+  setSessionActions: (a: SessionActions) => void;
 }
 
 export const useHarbor = create<HarborState>((set, get) => ({
@@ -85,4 +119,25 @@ export const useHarbor = create<HarborState>((set, get) => ({
 
   focusSessionId: null,
   setFocusSessionId: (focusSessionId) => set({ focusSessionId }),
+
+  toasts: [],
+  pushToast: (text, kind = "info") =>
+    set((st) => {
+      const id = (st.toasts.at(-1)?.id ?? 0) + 1;
+      const toasts = [...st.toasts.slice(-4), { id, kind, text }];
+      setTimeout(() => {
+        useHarbor.setState((cur) => ({ toasts: cur.toasts.filter((t) => t.id !== id) }));
+      }, 4500);
+      return { toasts };
+    }),
+  dismissToast: (id) => set((st) => ({ toasts: st.toasts.filter((t) => t.id !== id) })),
+
+  cheatsheetOpen: false,
+  setCheatsheetOpen: (cheatsheetOpen) => set({ cheatsheetOpen }),
+
+  savedSessions: [],
+  setSavedSessions: (savedSessions) => set({ savedSessions }),
+
+  sessionActions: {},
+  setSessionActions: (sessionActions) => set({ sessionActions }),
 }));

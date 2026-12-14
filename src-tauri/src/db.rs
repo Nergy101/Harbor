@@ -126,4 +126,10 @@ impl Db {
             Ok(None)
         }
     }
+
+    pub fn delete_kv(&self, key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM keyvals WHERE key=?1", params![key])?;
+        Ok(())
+    }
 }

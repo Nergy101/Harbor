@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "xterm";
 import { FitAddon } from "xterm-addon-fit";
+import { SearchAddon } from "xterm-addon-search";
 import { listen } from "@tauri-apps/api/event";
 import "xterm/css/xterm.css";
 import { api } from "@/lib/tauri";
@@ -41,6 +42,9 @@ export interface XTermViewProps {
   /** Restart the spawned session when this changes. */
   sessionKey?: string;
   onExited?: () => void;
+  /** Called when the user asks to search in this terminal (⌘F); the parent may
+   * show its own search bar. When omitted, a built-in inline bar is used. */
+  onSearchRequest?: () => void;
 }
 
 export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: XTermViewProps) {
@@ -50,6 +54,10 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
   const [status, setStatus] = useState<"idle" | "running" | "exited" | "error">("idle");
   const [err, setErr] = useState<string | null>(null);
   const [restartTick, setRestartTick] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchRef = useRef<SearchAddon | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Create the xterm instance once per host.
   useEffect(() => {
@@ -67,6 +75,9 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const search = new SearchAddon();
+    term.loadAddon(search);
+    searchRef.current = search;
     term.open(host);
     try {
       fit.fit();
@@ -76,10 +87,39 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
     // Leave app-level shortcuts to Harbor instead of forwarding them to the
     // PTY (xterm sends Cmd+<letter> as input on macOS by default).
     term.attachCustomKeyEventHandler((ev) => {
-      if (ev.type === "keydown" && ev.metaKey && !ev.shiftKey && !ev.altKey) {
+      if (ev.type !== "keydown") return true;
+      const meta = ev.metaKey && !ev.shiftKey && !ev.altKey;
+      if (meta) {
         const k = ev.key.toLowerCase();
         if (k === "t" || k === "w" || k === "," || k === "k") return false;
         if (/^[1-9]$/.test(k)) return false;
+        // ⌘F → in-terminal search; ⌘C copies the selection when there is one
+        // (otherwise xterm sends SIGINT as usual); ⌘V pastes the clipboard.
+        if (k === "f") {
+          ev.preventDefault();
+          setSearchOpen(true);
+          setTimeout(() => searchInputRef.current?.focus(), 0);
+          return false;
+        }
+        if (k === "c") {
+          const sel = term.getSelection();
+          if (sel) {
+            ev.preventDefault();
+            navigator.clipboard?.writeText(sel).catch(() => {});
+            return false;
+          }
+          return true;
+        }
+        if (k === "v") {
+          ev.preventDefault();
+          navigator.clipboard
+            ?.readText()
+            .then((text) => {
+              if (text) term.paste(text);
+            })
+            .catch(() => {});
+          return false;
+        }
       }
       return true;
     });
@@ -108,6 +148,7 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
       window.removeEventListener("resize", resize);
       ro.disconnect();
       dataDisposable.dispose();
+        searchRef.current = null;
       termRef.current = null;
       term.dispose();
     };
@@ -225,6 +266,58 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
             }}
           >
             Restart
+          </button>
+        </div>
+      )}
+      {searchOpen && (
+        <div className="flex items-center gap-1.5 px-2.5 py-1 border-b border-border bg-panel/60 shrink-0">
+          <input
+            ref={searchInputRef}
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              if (e.target.value) searchRef.current?.findNext(e.target.value);
+              else searchRef.current?.clearDecorations();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (e.shiftKey) searchRef.current?.findPrevious(searchQuery, { incremental: false });
+                else searchRef.current?.findNext(searchQuery, { incremental: false });
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setSearchOpen(false);
+                searchRef.current?.clearDecorations();
+                termRef.current?.focus();
+              }
+            }}
+            placeholder="Find in terminal…"
+            className="flex-1 bg-[#050507] border border-border rounded-sm px-2 py-0.5 text-[11px] text-text outline-none focus:border-accent/50"
+          />
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10.5px]"
+            title="Previous match (⇧↵)"
+            onClick={() => searchQuery && searchRef.current?.findPrevious(searchQuery, { incremental: false })}
+          >
+            ↑
+          </button>
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10.5px]"
+            title="Next match (↵)"
+            onClick={() => searchQuery && searchRef.current?.findNext(searchQuery, { incremental: false })}
+          >
+            ↓
+          </button>
+          <button
+            className="btn-ghost !py-0.5 !px-1.5 text-[10.5px]"
+            title="Close search (Esc)"
+            onClick={() => {
+              setSearchOpen(false);
+              searchRef.current?.clearDecorations();
+              termRef.current?.focus();
+            }}
+          >
+            ✕
           </button>
         </div>
       )}

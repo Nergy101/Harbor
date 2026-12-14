@@ -4,17 +4,12 @@ import { Tabs } from "@/shell/Tabs";
 import { ContextPanel } from "@/shell/ContextPanel";
 import { Plan } from "@/views/Plan";
 import { Sessions } from "@/views/Sessions";
+import { Diff } from "@/views/Diff";
+import { Board } from "@/views/Board";
 import { useHarbor } from "@/store";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/tauri";
 
 function CenterPane() {
-  const { focusTab, selectedProject } = useHarbor();
-  const { data: log } = useQuery({
-    queryKey: ["log", selectedProject?.path],
-    queryFn: () => (selectedProject ? api.projectLog(selectedProject.path, 30) : Promise.resolve([])),
-    enabled: !!selectedProject,
-  });
+  const { focusTab } = useHarbor();
 
   return (
     <div className="h-full flex flex-col bg-bg min-w-0">
@@ -23,26 +18,18 @@ function CenterPane() {
         <div className="flex-1 min-h-0 overflow-hidden">
           <Sessions />
         </div>
+      ) : focusTab === "diff" ? (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <Diff />
+        </div>
+      ) : focusTab === "board" ? (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <Board />
+        </div>
       ) : (
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 text-[12px]">
-        {focusTab === "plan" && <Plan />}
-        {focusTab === "diff" && (
-          <div className="text-dim">
-            {log && log.length > 0 ? (
-              <ul className="space-y-1 font-mono text-[11px]">
-                {log.map((c) => (
-                  <li key={c.hash} className="text-muted">
-                    <span className="text-accent">{c.short}</span> {c.subject}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              "No commits."
-            )}
-          </div>
-        )}
-        {focusTab === "board" && <div className="text-dim">swrm board view (M3).</div>}
-      </div>
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 text-[12px]">
+          <Plan />
+        </div>
       )}
     </div>
   );

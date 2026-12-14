@@ -16,6 +16,8 @@ pub struct AgentSession {
     pub pid: Option<u32>,
     pub started_at: i64,
     pub status: SessionStatus,
+    /// Goal the session was started with (e.g. the planning prompt), if any.
+    pub goal: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -44,6 +46,7 @@ struct SessionHandle {
     /// the PTY closes (EOF on the master fd means the child is gone).
     status: Arc<Mutex<SessionStatus>>,
     started_at: i64,
+    goal: Option<String>,
 }
 
 impl Procs {
@@ -65,11 +68,23 @@ impl Procs {
                 pid: h.child.process_id(),
                 started_at: h.started_at,
                 status: *h.status.lock().unwrap(),
+                goal: h.goal.clone(),
             })
             .collect()
     }
 
     pub fn spawn(&self, app: AppHandle, cli: &str, cwd: &str, args: &[String]) -> Result<u64> {
+        self.spawn_with_goal(app, cli, cwd, args, None)
+    }
+
+    pub fn spawn_with_goal(
+        &self,
+        app: AppHandle,
+        cli: &str,
+        cwd: &str,
+        args: &[String],
+        goal: Option<String>,
+    ) -> Result<u64> {
         let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
         let mut cmd = CommandBuilder::new(cli);
         cmd.args(args);
@@ -129,9 +144,19 @@ impl Procs {
             writer,
             status,
             started_at,
+            goal,
         };
         self.sessions.lock().unwrap().insert(id, handle);
         Ok(id)
+    }
+
+    /// Rename a session's goal (user-edited tab title).
+    pub fn set_goal(&self, id: u64, goal: Option<String>) -> Result<()> {
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(h) = sessions.get_mut(&id) {
+            h.goal = goal;
+        }
+        Ok(())
     }
 
     pub fn write(&self, id: u64, data: &str) -> Result<()> {

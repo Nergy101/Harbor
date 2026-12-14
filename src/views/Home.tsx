@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, GitBranch, Star, Zap, Settings2, ArrowRight, Square } from "lucide-react";
 import { api, type ProjectInfo, type RootConfig } from "@/lib/tauri";
 import { useHarbor } from "@/store";
-import { BentoCard } from "@/shell/BentoCard";
+import { BentoCard, Spinner } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { agentForProject, agentForRoot } from "@/lib/agents";
@@ -57,6 +57,37 @@ function ProjectRow({
   );
 }
 
+/** Extra CLI args for the folder's planning agent (commits on Enter/blur). */
+function ArgsInput({
+  value,
+  agent,
+  onCommit,
+}: {
+  value: string;
+  agent: string;
+  onCommit: (v: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      className="bg-panel2 border border-border rounded-sm text-[10.5px] text-muted px-1.5 py-0.5 hover:border-border-strong focus:border-accent/50 outline-none w-[110px] mono"
+      value={draft}
+      placeholder={agent ? "agent args…" : "args"}
+      title="Extra CLI args passed to this folder's agent (e.g. --model opus)"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft.trim() !== value.trim()) onCommit(draft.trim());
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
 export function Home() {
   const { setProjects, selectProject, bookmarks, setBookmarks, setFocusTab, setFocusSessionId, setMode } =
     useHarbor();
@@ -64,23 +95,30 @@ export function Home() {
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [expandedList, setExpandedList] = useState<Record<string, boolean>>({});
 
-  const { data: scan } = useQuery({
+  const { data: scan, isLoading: scanLoading, isFetching: scanFetching } = useQuery({
     queryKey: ["scan"],
     queryFn: api.scanProjects,
     refetchInterval: 8000,
   });
-  const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
-  const { data: sessions } = useQuery({
+  const { data: cfg, isLoading: cfgLoading, isFetching: cfgFetching } = useQuery({
+    queryKey: ["config"],
+    queryFn: api.getConfig,
+  });
+  const {
+    data: sessions,
+    isLoading: sessionsLoading,
+    isFetching: sessionsFetching,
+  } = useQuery({
     queryKey: ["sessions"],
     queryFn: api.listSessions,
     refetchInterval: 3000,
   });
-  const { data: boards } = useQuery({
+  const { data: boards, isLoading: boardsLoading, isFetching: boardsFetching } = useQuery({
     queryKey: ["boards"],
     queryFn: api.listBoards,
     refetchInterval: 5000,
   });
-  const { data: savedBookmarks } = useQuery({
+  const { data: savedBookmarks, isLoading: bookmarksLoading } = useQuery({
     queryKey: ["bookmarks"],
     queryFn: api.getBookmarks,
   });
@@ -140,12 +178,23 @@ export function Home() {
     }
   }
 
-  const updateRoot = async (key: string, tracker: string | null, agent: string | null) => {
-    await api.setRoot(key, tracker, agent);
-    await api.rescan().catch(() => {});
-    qc.invalidateQueries({ queryKey: ["config"] });
-    qc.invalidateQueries({ queryKey: ["configText"] });
-    qc.invalidateQueries({ queryKey: ["scan"] });
+  const { pushToast } = useHarbor();
+  const updateRoot = async (
+    key: string,
+    tracker: string | null,
+    agent: string | null,
+    args: string | null,
+  ) => {
+    try {
+      await api.setRoot(key, tracker, agent, args);
+      await api.rescan().catch(() => {});
+      qc.invalidateQueries({ queryKey: ["config"] });
+      qc.invalidateQueries({ queryKey: ["configText"] });
+      qc.invalidateQueries({ queryKey: ["scan"] });
+      pushToast(`Updated ${key}`, "ok");
+    } catch (e) {
+      pushToast(`Could not save ${key}: ${String(e)}`, "error");
+    }
   };
 
   return (
@@ -155,13 +204,23 @@ export function Home() {
         <BentoCard
           title="Bookmarked"
           className="md:col-span-2 min-w-0"
+          loading={scanLoading || bookmarksLoading}
           action={
             <span className="text-[10.5px] text-dim">
               {bookmarked.length} of {projects.length} projects
             </span>
           }
         >
-          {bookmarked.length === 0 ? (
+          {scanLoading || bookmarksLoading ? (
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-1.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-2 px-1.5 py-1">
+                  <Spinner size={11} />
+                  <div className="h-2.5 flex-1 rounded bg-panel2 animate-pulse" />
+                </div>
+              ))}
+            </div>
+          ) : bookmarked.length === 0 ? (
             <p className="text-dim text-[12px] py-1">
               Star a project in Folders to pin it here for quick access.
             </p>
@@ -185,9 +244,27 @@ export function Home() {
         <BentoCard
           title="Folders"
           className="md:col-span-2 min-w-0"
+          loading={scanLoading || cfgLoading}
           action={<AddRootButton compact />}
         >
-          {rootEntries.length === 0 ? (
+          {scanLoading || cfgLoading ? (
+            <ul className="space-y-2">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <li key={i} className="rounded-sm border border-border/70 bg-panel2/40 p-2">
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <Spinner size={11} />
+                    <div className="h-2.5 w-24 rounded bg-panel2 animate-pulse" />
+                    <div className="h-2.5 w-16 rounded bg-panel2 animate-pulse ml-auto" />
+                  </div>
+                  <div className="grid grid-cols-2 min-[1050px]:grid-cols-4 gap-1.5">
+                    {Array.from({ length: 4 }).map((_, j) => (
+                      <div key={j} className="h-2.5 rounded bg-panel2/70 animate-pulse" />
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : rootEntries.length === 0 ? (
             <div className="py-2 flex flex-col items-start gap-2">
               <p className="text-dim text-[12px]">
                 No folders yet — add a directory that contains git projects.
@@ -228,7 +305,7 @@ export function Home() {
                           value={config?.tracker ?? ""}
                           title="Tracker for tickets in this folder"
                           onChange={(e) =>
-                            updateRoot(key, e.target.value || null, config?.agent ?? null)
+                            updateRoot(key, e.target.value || null, config?.agent ?? null, config?.args ?? null)
                           }
                         >
                           <option value="">no tracker</option>
@@ -245,7 +322,7 @@ export function Home() {
                             value={config?.agent ?? ""}
                             title="Planning agent for this folder"
                             onChange={(e) =>
-                              updateRoot(key, config?.tracker ?? null, e.target.value || null)
+                              updateRoot(key, config?.tracker ?? null, e.target.value || null, config?.args ?? null)
                             }
                           >
                             <option value="">no agent</option>
@@ -256,6 +333,13 @@ export function Home() {
                             ))}
                           </select>
                         </span>
+                        <ArgsInput
+                          value={config?.args ?? ""}
+                          agent={config?.agent ?? ""}
+                          onCommit={(v) =>
+                            updateRoot(key, config?.tracker ?? null, config?.agent ?? null, v || null)
+                          }
+                        />
                       </span>
                     </div>
                     {open && (
@@ -300,8 +384,17 @@ export function Home() {
           </p>
         </BentoCard>
 
-        <BentoCard title="Agents">
-          {(sessions ?? []).length === 0 ? (
+        <BentoCard title="Agents" loading={sessionsLoading || sessionsFetching}>
+          {sessionsLoading ? (
+            <ul className="space-y-1.5">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <li key={i} className="flex items-center gap-2 px-0.5">
+                  <Spinner size={11} />
+                  <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+                </li>
+              ))}
+            </ul>
+          ) : (sessions ?? []).length === 0 ? (
             <p className="text-dim text-[12px]">No running agents.</p>
           ) : (
             <ul className="space-y-1">
@@ -359,8 +452,13 @@ export function Home() {
           )}
         </BentoCard>
 
-        <BentoCard title="Board mini">
-          {(boards ?? []).length === 0 ? (
+        <BentoCard title="Board mini" loading={boardsLoading || boardsFetching}>
+          {boardsLoading ? (
+            <div className="flex items-center gap-2 py-1">
+              <Spinner size={11} />
+              <div className="h-2.5 w-32 rounded bg-panel2 animate-pulse" />
+            </div>
+          ) : (boards ?? []).length === 0 ? (
             <p className="text-dim text-[12px]">No swrm boards registered.</p>
           ) : (
             <ul className="space-y-1">
@@ -375,7 +473,11 @@ export function Home() {
           )}
         </BentoCard>
 
-        <BentoCard title="Stats" className="md:col-span-2">
+        <BentoCard
+          title="Stats"
+          className="md:col-span-2"
+          loading={scanFetching || sessionsFetching || boardsFetching}
+        >
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12px]">
             <div>
               <div className="mono text-lg text-text">{projects.length}</div>

@@ -18,6 +18,9 @@ pub struct RootConfig {
     pub agent: Option<String>,
     /// team / project prefix for issues, e.g. "NER"
     pub team: Option<String>,
+    /// extra CLI args passed to the planning agent, e.g. "--model opus"
+    #[serde(default)]
+    pub args: Option<String>,
 }
 
 pub fn harbor_dir() -> Result<PathBuf> {
@@ -89,6 +92,7 @@ pub fn default_config() -> HarborConfig {
             tracker: Some("azure-devops".into()),
             agent: Some("claude".into()),
             team: None,
+            args: None,
         },
     );
     roots.insert(
@@ -97,6 +101,7 @@ pub fn default_config() -> HarborConfig {
             tracker: Some("linear".into()),
             agent: Some("vibe".into()),
             team: Some("NER".into()),
+            args: None,
         },
     );
     HarborConfig { roots }

@@ -15,7 +15,11 @@ type Mode = "ticket" | "prompt";
 
 export function Plan() {
   const { selectedProject, setFocusTab, planSessions, setPlanSession, setFocusSessionId } = useHarbor();
-  const planSession = selectedProject ? planSessions[selectedProject.path] ?? null : null;
+  const planSession = selectedProject
+    ? Object.values(planSessions)
+        .filter((ps) => ps.cwd === selectedProject.path || ps.cwd.startsWith(`${selectedProject.path}/`))
+        .sort((a, b) => b.startedAt - a.startedAt)[0] ?? null
+    : null;
   const qc = useQueryClient();
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const [mode, setMode] = useState<Mode>("ticket");
@@ -54,11 +58,11 @@ export function Plan() {
   const tracker = rootEntry?.[1].tracker ?? null;
   const rootLabel = rootEntry?.[0] ?? "—";
 
-  const startPlanning = async (text: string, ticketNumber?: string) => {
+  const startPlanning = async (text: string, ticketNumber?: string, cwdOverride?: string) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.planWork(selectedProject.path, text, ticketNumber);
+      const res = await api.planWork(cwdOverride ?? selectedProject.path, text, ticketNumber, rootEntry?.[0]);
       setPlanSession({
         sessionId: res.session_id,
         agent: res.agent,
@@ -85,11 +89,31 @@ export function Plan() {
     try {
       const res = await api.beginWorkPlan(selectedProject.path, number);
       setTicketResult(res);
-      // Gather done — now hand the ticket context to the planning agent.
-      const contextText = res.ticket_title
-        ? `Work on ticket ${number}: ${res.ticket_title}. Plan the implementation.`
-        : `Work on ticket ${number}. Plan the implementation.`;
-      await startPlanning(contextText, number);
+      // Gather done — hand the ticket + context bundle to the planning agent,
+      // running in the ticket's branch worktree.
+      const b = res.context_bundle;
+      const lines: string[] = [];
+      lines.push(
+        res.ticket_title
+          ? `Work on ticket ${number}: ${res.ticket_title}`
+          : `Work on ticket ${number}`,
+      );
+      lines.push(`Branch: ${res.branch} (worktree at ${res.worktree_path})`);
+      if (b.ticket) lines.push(`\nTicket description:\n${b.ticket}`);
+      if (b.comments.length) {
+        lines.push(`\nTicket comments:\n${b.comments.map((c) => `- ${c}`).join("\n")}`);
+      }
+      if (b.linked_prs.length) {
+        lines.push(`\nLinked PRs:\n${b.linked_prs.map((c) => `- ${c}`).join("\n")}`);
+      }
+      if (b.board_card) lines.push(`\nBoard card:\n${b.board_card}`);
+      if (b.docs.length) lines.push(`\nProject docs to read: ${b.docs.join(", ")}`);
+      if (b.git_log.length) {
+        lines.push(`\nRecent commits:\n${b.git_log.slice(0, 10).map((c) => `- ${c}`).join("\n")}`);
+      }
+      if (b.status) lines.push(`\nWorking tree status:\n\`\`\`\n${b.status}\n\`\`\``);
+      lines.push("\nPlan the implementation concretely.");
+      await startPlanning(lines.join("\n"), number, res.worktree_path);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -190,6 +214,16 @@ export function Plan() {
               <div className="flex items-center gap-2">
                 <span className="text-faint">worktree</span>
                 <span className="mono text-muted truncate">{ticketResult.worktree_path}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-faint">session</span>
+                <span className="text-muted">planning in the worktree</span>
+                <button
+                  className="btn-ghost !py-0 !px-1.5 text-[10.5px] ml-auto"
+                  onClick={() => setFocusTab("sessions")}
+                >
+                  Open sessions
+                </button>
               </div>
               {ticketResult.ticket_title && (
                 <div className="flex items-start gap-2">

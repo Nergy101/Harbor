@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus, Square, TerminalSquare, X } from "lucide-react";
-import { api, type AgentSession } from "@/lib/tauri";
+import { api, type AgentSession, type SavedSession } from "@/lib/tauri";
 import { XTermView } from "@/shell/XTermView";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { agentForProject } from "@/lib/agents";
@@ -20,7 +20,17 @@ interface SessionTab {
 }
 
 export function Sessions() {
-  const { selectedProject, planSessions, setFocusTab, focusSessionId, setFocusSessionId } = useHarbor();
+  const {
+    selectedProject,
+    planSessions,
+    setFocusTab,
+    focusSessionId,
+    setFocusSessionId,
+    savedSessions,
+    setSavedSessions,
+    pushToast,
+    setSessionActions,
+  } = useHarbor();
   const qc = useQueryClient();
   const [activeId, setActiveId] = useState<number | null>(focusSessionId);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -42,21 +52,72 @@ export function Sessions() {
     refetchInterval: 1500,
   });
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
+  const { data: persisted } = useQuery({ queryKey: ["savedSessions"], queryFn: api.getSavedSessions });
+
+  // Hydrate remembered sessions from the DB once.
+  useEffect(() => {
+    if (persisted && savedSessions.length === 0) setSavedSessions(persisted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [persisted]);
+
+  // Whenever the live list changes, merge it into the remembered list and
+  // persist. This keeps the tab bar across restarts (restarted sessions show
+  // as exited/dimmed, their ids stay stable within one app run).
+  useEffect(() => {
+    if (!allSessions) return;
+    const byId = new Map<number, SavedSession>();
+    for (const s of savedSessions) byId.set(s.id, s);
+    let changed = false;
+    for (const s of allSessions) {
+      const prev = byId.get(s.id);
+      if (!prev) {
+        byId.set(s.id, {
+          id: s.id,
+          cli: s.cli,
+          cwd: s.cwd,
+          goal: s.goal,
+          started_at: s.started_at,
+        });
+        changed = true;
+      } else if (prev.goal !== s.goal || prev.cli !== s.cli) {
+        byId.set(s.id, { ...prev, goal: s.goal, cli: s.cli });
+        changed = true;
+      }
+    }
+    if (changed) {
+      const next = [...byId.values()];
+      setSavedSessions(next);
+      api.setSavedSessions(next).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allSessions]);
 
   // Sessions living in this project (root dir or a worktree beneath it).
-  const projectSessions: AgentSession[] = useMemo(
-    () =>
-      (allSessions ?? []).filter(
-        (s) => !!cwd && (s.cwd === cwd || s.cwd.startsWith(`${cwd}/`)),
-      ),
-    [allSessions, cwd],
-  );
+  // Includes remembered sessions that are no longer live (exited/restarted).
+  const projectSessions: AgentSession[] = useMemo(() => {
+    if (!cwd) return [];
+    const inProject = (p: string) => p === cwd || p.startsWith(`${cwd}/`);
+    const live = (allSessions ?? []).filter((s) => inProject(s.cwd));
+    const liveIds = new Set(live.map((s) => s.id));
+    const remembered: AgentSession[] = savedSessions
+      .filter((s) => inProject(s.cwd) && !liveIds.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        cli: s.cli,
+        cwd: s.cwd,
+        pid: null,
+        started_at: s.started_at,
+        status: "exited" as const,
+        goal: s.goal,
+      }));
+    return [...live, ...remembered];
+  }, [allSessions, cwd, savedSessions]);
 
   // Plan metadata (title) by session id for this project.
   const planBySession = useMemo(() => {
     const m = new Map<number, string>();
     for (const ps of Object.values(planSessions)) {
-      if (cwd && ps.cwd === cwd) m.set(ps.sessionId, ps.title);
+      if (cwd && (ps.cwd === cwd || ps.cwd.startsWith(`${cwd}/`))) m.set(ps.sessionId, ps.title);
     }
     return m;
   }, [planSessions, cwd]);
@@ -69,13 +130,13 @@ export function Sessions() {
       out.push({
         id: s.id,
         cli: s.cli,
-        title: planBySession.get(s.id) ?? "",
+        title: planBySession.get(s.id) ?? s.goal ?? "",
         running: s.status === "running",
       });
     }
     // Remembered plan sessions that already exited (not in the live list).
     for (const ps of Object.values(planSessions)) {
-      if (cwd && ps.cwd === cwd && !seen.has(ps.sessionId)) {
+      if (cwd && (ps.cwd === cwd || ps.cwd.startsWith(`${cwd}/`)) && !seen.has(ps.sessionId)) {
         seen.add(ps.sessionId);
         out.push({
           id: ps.sessionId,
@@ -100,6 +161,15 @@ export function Sessions() {
   useEffect(() => {
     if (focusSessionId != null) setActiveId(focusSessionId);
   }, [focusSessionId]);
+
+  // Tab bars stay mounted (hidden) so scrollback survives switching. A hidden
+  // xterm can't measure itself, so re-fit the newly visible one after the
+  // switch (XTermView listens for window resize → fit + session_resize).
+  useEffect(() => {
+    if (activeId == null) return;
+    const t = setTimeout(() => window.dispatchEvent(new Event("resize")), 60);
+    return () => clearTimeout(t);
+  }, [activeId]);
 
   // Close the + menu on outside click.
   useEffect(() => {
@@ -138,7 +208,7 @@ export function Sessions() {
 
   const active = orderedTabs.find((t) => t.id === activeId) ?? orderedTabs[0] ?? null;
 
-  const spawn = async (cli: string, args: string[]) => {
+  const spawn = async (cli: string, args: string[], goal?: string) => {
     if (!cwd) return;
     setBusy(true);
     setErr(null);
@@ -146,7 +216,7 @@ export function Sessions() {
     // Insert the new tab directly to the right of the active one.
     insertAfterRef.current = active?.id ?? null;
     try {
-      const id = await api.spawnAgent(cli, cwd, args);
+      const id = await api.spawnAgent(cli, cwd, args, goal);
       setOrder((prev) => {
         if (prev.includes(id)) return prev;
         const after = insertAfterRef.current;
@@ -159,6 +229,7 @@ export function Sessions() {
       setFocusSessionId(id);
     } catch (e) {
       setErr(String(e));
+      pushToast(`Could not start session: ${String(e)}`, "error");
     } finally {
       setBusy(false);
     }
@@ -166,6 +237,12 @@ export function Sessions() {
 
   const closeTab = async (id: number) => {
     await api.killSession(id).catch(() => {});
+    // Drop it from the remembered list too, so it doesn't come back on restart.
+    const nextSaved = savedSessions.filter((s) => s.id !== id);
+    if (nextSaved.length !== savedSessions.length) {
+      setSavedSessions(nextSaved);
+      api.setSavedSessions(nextSaved).catch(() => {});
+    }
     qc.invalidateQueries({ queryKey: ["sessions"] });
     if (activeId === id) {
       // Activate the neighbour that takes this tab's slot (prefer the right one).
@@ -174,6 +251,41 @@ export function Sessions() {
       setActiveId(next?.id ?? null);
     }
   };
+
+  // Expose imperative controls to the command palette / global shortcuts.
+  // Uses refs through kbRef so the actions always see fresh tab state.
+  const actionsRef = useRef<{
+    spawn: (cli: string, args: string[], goal?: string) => Promise<void>;
+    closeTab: (id: number) => Promise<void>;
+    activeId: number | null;
+    tabIds: number[];
+    setActiveId: (id: number) => void;
+  }>({ spawn, closeTab, activeId: null, tabIds: [], setActiveId });
+  actionsRef.current = {
+    spawn,
+    closeTab,
+    activeId: active?.id ?? null,
+    tabIds: orderedTabs.map((t) => t.id),
+    setActiveId,
+  };
+  useEffect(() => {
+    const configured = cfg ? (selectedProject ? agentForProject(cfg, selectedProject) : "claude") : "claude";
+    setSessionActions({
+      newShell: () => void actionsRef.current.spawn("zsh", ["-l"]),
+      newAgent: (cli?: string) => void actionsRef.current.spawn(cli ?? configured, []),
+      closeActive: () => {
+        const id = actionsRef.current.activeId;
+        if (id != null) void actionsRef.current.closeTab(id);
+      },
+      gotoTab: (index: number) => {
+        const id = actionsRef.current.tabIds[index];
+        if (id != null) actionsRef.current.setActiveId(id);
+      },
+      tabCount: () => actionsRef.current.tabIds.length,
+    });
+    return () => setSessionActions({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg, selectedProject?.path, setSessionActions]);
 
   // Terminal-style keybinds: ⌘T → new shell session, ⌘W → close active session.
   // Registered globally while the Sessions view is mounted (i.e. the Focus
@@ -325,11 +437,20 @@ export function Sessions() {
 
       {err && <div className="px-2.5 py-1 text-danger text-[10.5px] border-b border-border">{err}</div>}
 
-      {/* Active terminal */}
+      {/* Terminals — every tab stays mounted (hidden when inactive) so each
+          xterm keeps its scrollback when switching tabs. */}
       <div className="flex-1 min-h-0 overflow-hidden">
-        {active ? (
-          <XTermView key={active.id} sessionId={active.id} />
-        ) : (
+        {orderedTabs.length > 0 &&
+          orderedTabs.map((t) => (
+            <div
+              key={t.id}
+              className={t.id === active?.id ? "h-full w-full" : "hidden"}
+              aria-hidden={t.id !== active?.id}
+            >
+              <XTermView sessionId={t.id} />
+            </div>
+          ))}
+        {!active && (
           <div className="h-full flex flex-col items-center justify-center gap-2 text-dim text-[12px] p-4 text-center">
             <span>No sessions in {selectedProject.name} yet.</span>
             <div className="flex items-center gap-2">

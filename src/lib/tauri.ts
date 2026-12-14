@@ -41,6 +41,41 @@ export interface AgentSession {
   pid: number | null;
   started_at: number;
   status: "running" | "exited" | "killed";
+  goal: string | null;
+}
+
+export interface DiffFile {
+  path: string;
+  old_path: string | null;
+  status: "added" | "modified" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted" | "typechange" | string;
+  additions: number;
+  deletions: number;
+  untracked: boolean;
+}
+
+export interface DiffHunk {
+  header: string;
+  lines: string[];
+}
+
+export interface FileDiff {
+  path: string;
+  hunks: DiffHunk[];
+}
+
+export interface RepoDiff {
+  base: string;
+  base_sha: string | null;
+  files: DiffFile[];
+  error: string | null;
+}
+
+export interface SavedSession {
+  id: number;
+  cli: string;
+  cwd: string;
+  goal: string | null;
+  started_at: number;
 }
 
 export interface BoardCard {
@@ -63,6 +98,7 @@ export interface RootConfig {
   tracker: string | null;
   agent: string | null;
   team: string | null;
+  args: string | null;
 }
 
 export interface HarborConfig {
@@ -100,14 +136,20 @@ export const api = {
   listCachedProjects: () => invoke<ProjectInfo[]>("list_cached_projects"),
   refreshProject: (path: string) => invoke<ProjectInfo | null>("refresh_project", { path }),
   projectLog: (path: string, n: number) => invoke<CommitInfo[]>("project_log", { path, n }),
+  repoDiff: (path: string, base?: string) =>
+    invoke<RepoDiff>("repo_diff", { path, base: base ?? null }),
+  fileDiff: (path: string, file: string, rev?: string) =>
+    invoke<FileDiff>("file_diff", { path, file, rev: rev ?? null }),
   listWorktrees: (path: string) => invoke<WorktreeInfo[]>("list_worktrees", { path }),
   createWorktree: (path: string, branch: string) =>
     invoke<string>("create_worktree", { path, branch }),
   removeWorktree: (path: string, branch: string) =>
     invoke<void>("remove_worktree", { path, branch }),
   listSessions: () => invoke<AgentSession[]>("list_sessions"),
-  spawnAgent: (cli: string, cwd: string, args: string[]) =>
-    invoke<number>("spawn_agent", { cli, cwd, args }),
+  spawnAgent: (cli: string, cwd: string, args: string[], goal?: string) =>
+    invoke<number>("spawn_agent", { cli, cwd, args, goal: goal ?? null }),
+  renameSession: (id: number, title: string | null) =>
+    invoke<void>("rename_session", { id, title }),
   sessionWrite: (id: number, data: string) => invoke<void>("session_write", { id, data }),
   sessionResize: (id: number, rows: number, cols: number) =>
     invoke<void>("session_resize", { id, rows, cols }),
@@ -117,14 +159,22 @@ export const api = {
   getConfigText: () => invoke<string>("get_config_text"),
   saveConfigText: (text: string) => invoke<void>("save_config_text", { text }),
   getConfig: () => invoke<HarborConfig>("get_config"),
-  setRoot: (path: string, tracker: string | null, agent: string | null) =>
-    invoke<void>("set_root", { path, tracker, agent }),
+  setRoot: (path: string, tracker: string | null, agent: string | null, args?: string | null) =>
+    invoke<void>("set_root", { path, tracker, agent, args: args ?? null }),
   removeRoot: (path: string) => invoke<void>("remove_root", { path }),
   listBoards: () => invoke<SwrmBoard[]>("list_boards"),
   beginWorkPlan: (repoPath: string, number: string) =>
     invoke<BeginWorkResult>("begin_work_plan", { repoPath, number }),
-  planWork: (repoPath: string, prompt: string, ticket?: string) =>
-    invoke<PlanWorkResult>("plan_work", { repoPath, prompt, ticket: ticket ?? null }),
+  planWork: (repoPath: string, prompt: string, ticket?: string, rootKey?: string) =>
+    invoke<PlanWorkResult>("plan_work", {
+      repoPath,
+      prompt,
+      ticket: ticket ?? null,
+      rootKey: rootKey ?? null,
+    }),
   getBookmarks: () => invoke<string[]>("get_bookmarks"),
   setBookmarks: (paths: string[]) => invoke<void>("set_bookmarks", { paths }),
+  getSavedSessions: () => invoke<SavedSession[]>("get_saved_sessions"),
+  setSavedSessions: (sessions: SavedSession[]) =>
+    invoke<void>("set_saved_sessions", { sessions }),
 };

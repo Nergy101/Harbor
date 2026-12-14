@@ -7,6 +7,8 @@ import { Home } from "@/views/Home";
 import { Focus } from "@/views/Focus";
 import { CommandPalette } from "@/palette/CommandPalette";
 import { Settings } from "@/views/Settings";
+import { Toasts } from "@/shell/Toasts";
+import { Cheatsheet } from "@/shell/Cheatsheet";
 import { useHarbor } from "@/store";
 import { api, type ProjectInfo } from "@/lib/tauri";
 
@@ -29,7 +31,31 @@ export default function App() {
   // ⌘, → settings.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMode("home");
+      if (e.key === "Escape") {
+        const st = useHarbor.getState();
+        // Close overlays before leaving Focus.
+        if (st.cheatsheetOpen) {
+          st.setCheatsheetOpen(false);
+          return;
+        }
+        if (st.paletteOpen) {
+          st.setPaletteOpen(false);
+          return;
+        }
+        if (st.settingsOpen) {
+          st.setSettingsOpen(false);
+          return;
+        }
+        setMode("home");
+      }
+      // `?` → keyboard shortcuts cheatsheet (only outside text fields).
+      if (e.key === "?" && !(e.metaKey || e.ctrlKey || e.altKey)) {
+        const t = e.target as HTMLElement | null;
+        const tag = t?.tagName?.toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select" || t?.isContentEditable) return;
+        e.preventDefault();
+        useHarbor.getState().setCheatsheetOpen(!useHarbor.getState().cheatsheetOpen);
+      }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
         const st = useHarbor.getState();
         // When Sessions is already mounted it handles ⌘T itself (so the new
@@ -45,7 +71,7 @@ export default function App() {
               st.setFocusSessionId(id);
               qc.invalidateQueries({ queryKey: ["sessions"] });
             })
-            .catch(() => {});
+            .catch((e) => st.pushToast(`Could not start shell: ${String(e)}`, "error"));
         }
       }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
@@ -73,6 +99,8 @@ export default function App() {
       </div>
       <CommandPalette />
       <Settings />
+      <Cheatsheet />
+      <Toasts />
     </div>
   );
 }

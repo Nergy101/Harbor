@@ -83,7 +83,17 @@ impl Board for SwrmBoardAdapter {
             Ok(r) => r,
             Err(_) => return Ok(out),
         };
-        let mut entries: Vec<(String, String)> = reg.boards.into_iter().collect();
+        let mut boards = reg.boards;
+        // Zero-config fallback: swrm's own default board DB when it exists but
+        // wasn't registered in boards.json.
+        if boards.is_empty() {
+            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+            let default_db = home.join(".kanban").join("kanban.db");
+            if default_db.exists() {
+                boards.insert("default".to_string(), default_db.display().to_string());
+            }
+        }
+        let mut entries: Vec<(String, String)> = boards.into_iter().collect();
         entries.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
         for (name, path) in entries {
             let p = PathBuf::from(&path);

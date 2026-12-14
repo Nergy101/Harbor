@@ -97,7 +97,8 @@ pub fn run(repo_path: &str, number: &str) -> Result<BeginWorkResult> {
         format!("../{branch}")
     };
 
-    // Gather context bundle.
+    // Gather context bundle from the worktree (absolute path so the planning
+    // session can be spawned there directly).
     let wt_abs = repo.join(&worktree_path).canonicalize().unwrap_or_else(|_| repo.to_path_buf());
     let context_bundle = gather_context(&wt_abs);
 
@@ -105,7 +106,7 @@ pub fn run(repo_path: &str, number: &str) -> Result<BeginWorkResult> {
         repo: repo_path.to_string(),
         number: number.to_string(),
         branch,
-        worktree_path,
+        worktree_path: wt_abs.display().to_string(),
         ticket_title,
         context_bundle,
         reused,

@@ -14,6 +14,7 @@ mod procs;
 
 use procs::SharedProcs;
 use adapters::Board as _;
+use serde::{Deserialize, Serialize};
 
 struct AppState {
     db: Arc<db::Db>,
@@ -47,6 +48,24 @@ async fn refresh_project(path: String) -> Result<Option<git::ProjectInfo>, Strin
 #[tauri::command]
 async fn project_log(path: String, n: u32) -> Result<Vec<git::CommitInfo>, String> {
     git::recent_log(&std::path::PathBuf::from(&path), n as usize).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn repo_diff(path: String, base: Option<String>) -> Result<git::RepoDiff, String> {
+    let p = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || git::repo_diff(&p, base.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn file_diff(path: String, file: String, rev: Option<String>) -> Result<git::FileDiff, String> {
+    let p = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || {
+        git::file_diff(&p, &file, rev.as_deref().unwrap_or("HEAD")).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ---------- Worktrees ----------
@@ -110,11 +129,37 @@ async fn spawn_agent(
     cli: String,
     cwd: String,
     args: Vec<String>,
+    goal: Option<String>,
 ) -> Result<u64, String> {
+    // If no explicit goal, derive a title from the first positional prompt arg.
+    let goal = goal.or_else(|| {
+        args.iter()
+            .find(|a| !a.starts_with('-'))
+            .map(|a| summarize_goal(a))
+    });
     state
         .procs
-        .spawn(app, &cli, &cwd, &args)
+        .spawn_with_goal(app, &cli, &cwd, &args, goal)
         .map_err(|e| e.to_string())
+}
+
+/// First meaningful line of a prompt, trimmed to ~80 chars, as a session title.
+fn summarize_goal(text: &str) -> String {
+    let line = text
+        .lines()
+        .map(|l| l.trim())
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let mut s: String = line.chars().take(80).collect();
+    if line.chars().count() > 80 {
+        s.push('…');
+    }
+    s
+}
+
+#[tauri::command]
+async fn rename_session(state: State<'_, AppState>, id: u64, title: Option<String>) -> Result<(), String> {
+    state.procs.set_goal(id, title).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -188,12 +233,18 @@ fn normalize_root_key(path: &str) -> String {
 }
 
 #[tauri::command]
-async fn set_root(path: String, tracker: Option<String>, agent: Option<String>) -> Result<(), String> {
+async fn set_root(
+    path: String,
+    tracker: Option<String>,
+    agent: Option<String>,
+    args: Option<String>,
+) -> Result<(), String> {
     let key = normalize_root_key(&path);
     let mut cfg = config::load_config().map_err(|e| e.to_string())?;
     let mut rc = cfg.roots.remove(&key).unwrap_or_default();
     rc.tracker = tracker.filter(|s| !s.is_empty());
     rc.agent = agent.filter(|s| !s.is_empty());
+    rc.args = args.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     cfg.roots.insert(key, rc);
     config::save_config(&cfg).map_err(|e| e.to_string())?;
     Ok(())
@@ -270,13 +321,16 @@ async fn plan_work(
     repo_path: String,
     prompt: String,
     ticket: Option<String>,
+    root_key: Option<String>,
 ) -> Result<PlanWorkResult, String> {
     let path = std::path::Path::new(&repo_path);
     if !path.is_dir() {
         return Err(format!("not a directory: {repo_path}"));
     }
     let cfg = config::load_config().map_err(|e| e.to_string())?;
-    let root_key = root_key_for(&repo_path);
+    // Ticket flow passes the root key explicitly: the planning session runs in
+    // a worktree, which sits outside the configured root directory.
+    let root_key = root_key.filter(|k| cfg.roots.contains_key(k)).or_else(|| root_key_for(&repo_path));
     let agent = root_key
         .as_ref()
         .and_then(|k| cfg.roots.get(k))
@@ -285,11 +339,19 @@ async fn plan_work(
 
     let full_prompt = planning_prompt(&repo_path, &prompt, ticket.as_deref());
     // Interactive agent CLIs take the initial prompt as a positional arg.
-    // `claude` needs `--print` only for headless; interactive accepts prompt.
-    let args: Vec<String> = vec![full_prompt.clone()];
+    // Per-folder extra CLI args (e.g. `--model opus`) go before the prompt.
+    let extra: Vec<String> = root_key
+        .as_ref()
+        .and_then(|k| cfg.roots.get(k))
+        .and_then(|r| r.args.clone())
+        .map(|a| a.split_whitespace().map(|s| s.to_string()).collect())
+        .unwrap_or_default();
+    let mut args: Vec<String> = extra;
+    args.push(full_prompt.clone());
+    let goal = Some(summarize_goal(&prompt));
     let session_id = state
         .procs
-        .spawn(app, &agent, &repo_path, &args)
+        .spawn_with_goal(app, &agent, &repo_path, &args, goal)
         .map_err(|e| e.to_string())?;
     Ok(PlanWorkResult {
         session_id,
@@ -324,6 +386,38 @@ async fn list_boards() -> Result<Vec<adapters::SwrmBoard>, String> {
     adapter.boards().await.map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SavedSession {
+    id: u64,
+    cli: String,
+    cwd: String,
+    goal: Option<String>,
+    started_at: i64,
+}
+
+#[tauri::command]
+async fn get_saved_sessions(state: State<'_, AppState>) -> Result<Vec<SavedSession>, String> {
+    let raw = state
+        .db
+        .get_kv("saved_sessions")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_else(|| "[]".to_string());
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+#[tauri::command]
+async fn set_saved_sessions(state: State<'_, AppState>, sessions: Vec<SavedSession>) -> Result<(), String> {
+    // Cap the history so the kv row doesn't grow without bound.
+    let mut sessions = sessions;
+    if sessions.len() > 200 {
+        sessions.sort_by_key(|s| s.started_at);
+        sessions = sessions.split_off(sessions.len() - 200);
+    }
+    let raw = serde_json::to_string(&sessions).map_err(|e| e.to_string())?;
+    state.db.set_kv("saved_sessions", &raw).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 // ---------- Begin work ----------
 
 #[tauri::command]
@@ -352,16 +446,26 @@ pub fn run() {
             // page lays out in a narrow strip until the user resizes by hand).
             // A 1px nudge forces AppKit to re-layout the web view.
             if let Some(w) = app.get_webview_window("main") {
-                let _ = w.maximize();
-                std::thread::sleep(std::time::Duration::from_millis(120));
-                if let (Ok(size), Ok(scale)) = (w.inner_size(), w.scale_factor()) {
-                    let lw = size.width as f64 / scale.max(1.0);
-                    let lh = size.height as f64 / scale.max(1.0);
-                    if lw > 2.0 && lh > 2.0 {
-                        let _ = w.set_size(tauri::LogicalSize::new(lw - 1.0, lh));
-                        std::thread::sleep(std::time::Duration::from_millis(40));
-                        let _ = w.set_size(tauri::LogicalSize::new(lw, lh));
-                    }
+                // Fill the monitor's work area (below the macOS menu bar)
+                // instead of `maximize()`: zoom state persists across runs,
+                // so maximize can toggle a previously-zoomed window back down.
+                if let Ok(Some(mon)) = w.current_monitor() {
+                    let scale = mon.scale_factor();
+                    let pos = mon.position();
+                    let size = mon.size();
+                    // Menu bar is 30pt on this Mac; clamp to a sane range.
+                    let top = (30.0 * scale).min(size.height as f64 * 0.1) as i32;
+                    let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, pos.y + top));
+                    let _ = w.set_size(tauri::PhysicalSize::new(
+                        size.width,
+                        size.height.saturating_sub(top as u32),
+                    ));
+                    // Nudge so the webview re-lays-out at the new size (WKWebView
+                    // otherwise keeps the pre-resize CSS viewport).
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    let _ = w.set_size(tauri::PhysicalSize::new(size.width - 1, size.height.saturating_sub(top as u32)));
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    let _ = w.set_size(tauri::PhysicalSize::new(size.width, size.height.saturating_sub(top as u32)));
                 }
             }
 
@@ -453,6 +557,11 @@ pub fn run() {
             plan_work,
             get_bookmarks,
             set_bookmarks,
+            repo_diff,
+            file_diff,
+            rename_session,
+            get_saved_sessions,
+            set_saved_sessions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Harbor");

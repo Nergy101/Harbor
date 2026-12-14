@@ -168,10 +168,15 @@ export function Settings() {
                 await api.saveConfigText(draft);
                 setSaved(true);
                 setError(null);
-                await api.rescan().catch(() => {});
+                const scan = await api.rescan().catch(() => null);
                 refresh();
+                useHarbor.getState().pushToast(
+                  scan ? `Config saved — ${scan.projects.length} projects scanned` : "Config saved",
+                  "ok",
+                );
               } catch (e) {
                 setError(String(e));
+                useHarbor.getState().pushToast(`Config not saved: ${String(e)}`, "error");
               }
             }}
           >
