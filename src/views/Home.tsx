@@ -121,7 +121,7 @@ function ArgsInput({
 }
 
 export function Home() {
-  const { setProjects, selectProject, bookmarks, setBookmarks, setFocusTab, setFocusSessionId, setMode } =
+  const { setProjects, selectProject, selectRoot, bookmarks, setBookmarks, setFocusTab, setFocusSessionId, setMode } =
     useHarbor();
   const qc = useQueryClient();
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -463,37 +463,46 @@ export function Home() {
                     {shown.map((s) => {
                       const project =
                         projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
+                      // A session outside any project (e.g. root-level worktree cleanup)
+                      // belongs to its folder root; select that root in the sidebar.
+                      const rootOf = project?.root ?? s.cwd.replace(/\/[^/]+$/, "");
+                      const goInto = () => {
+                        if (project) selectProject(project);
+                        else selectRoot(rootOf);
+                        setFocusSessionId(s.id);
+                        setFocusTab("sessions");
+                        setMode("focus");
+                      };
                       return (
                         <li
                           key={s.id}
                           className="break-inside-avoid flex items-center gap-1.5 text-[13px] text-muted group py-0.5 min-w-0"
                         >
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              s.status === "running" ? "bg-ok" : "bg-dim"
-                            }`}
-                          />
-                          <AgentLogo agent={s.cli} size={14} className="shrink-0" />
-                          <span className="mono text-[12.5px] shrink-0">{s.cli}</span>
-                          <span className="text-faint truncate min-w-0">
-                            {project?.name ?? s.cwd}
-                          </span>
-                          <span className="ml-auto flex items-center gap-1 shrink-0">
-                            {project && (
-                              <button
-                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-muted hover:text-accent hover:border-accent/40 hover:bg-panel2 transition-colors"
-                                title="Go into this session's transcript"
-                                onClick={() => {
-                                  selectProject(project);
-                                  setFocusSessionId(s.id);
-                                  setFocusTab("sessions");
-                                  setMode("focus");
-                                }}
-                              >
-                                <ArrowRight size={12} />
-                                Go into
-                              </button>
-                            )}
+                          <button
+                            className="flex items-center gap-1.5 min-w-0 text-left flex-1 rounded-sm hover:text-text transition-colors cursor-pointer"
+                            title={`Go into this session${project ? ` (${project.name})` : ""}`}
+                            onClick={goInto}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                s.status === "running" ? "bg-ok" : "bg-dim"
+                              }`}
+                            />
+                            <AgentLogo agent={s.cli} size={14} className="shrink-0" />
+                            <span className="mono text-[12.5px] shrink-0 text-text2 group-hover:text-accent">{s.cli}</span>
+                            <span className="text-faint truncate min-w-0 group-hover:text-text2">
+                              {project?.name ?? s.cwd}
+                            </span>
+                          </button>
+                          <span className="flex items-center gap-1 shrink-0">
+                            <button
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-muted hover:text-accent hover:border-accent/40 hover:bg-panel2 transition-colors"
+                              title="Go into this session"
+                              onClick={goInto}
+                            >
+                              <ArrowRight size={12} />
+                              Go into
+                            </button>
                             {s.status === "running" && (
                               <button
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-faint hover:text-danger hover:border-danger/40 hover:bg-panel2 transition-colors"

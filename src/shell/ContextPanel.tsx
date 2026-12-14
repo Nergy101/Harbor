@@ -4,12 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHarbor } from "@/store";
 import { api, type AgentSession } from "@/lib/tauri";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { isAgentCli, sessionsForProject } from "@/lib/agents";
+import { isAgentCli, sessionsForProject, sessionsForRoot } from "@/lib/agents";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Copy,
   ExternalLink,
+  Folder,
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
@@ -28,8 +29,59 @@ function timeAgo(ts: number): string {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
+function SessionCards({
+  sessions,
+  onCopy,
+  onJump,
+}: {
+  sessions: AgentSession[];
+  onCopy: (s: AgentSession) => void;
+  onJump: (id: number) => void;
+}) {
+  return (
+    <ul className="space-y-1.5">
+      {sessions.map((s) => (
+        <li key={s.id} className="rounded-sm border border-border/70 bg-panel2/40 px-1.5 py-1">
+          <div className="flex items-center gap-1.5">
+            <AgentLogo agent={s.cli} size={12} className="shrink-0" />
+            <span className="mono text-[13px] text-text2">{s.cli}</span>
+            {isAgentCli(s.cli) && (
+              <span className="chip !py-0 !px-1 text-[10.5px] text-accent">agent</span>
+            )}
+            <span className="ml-auto mono text-[11px] text-faint">
+              {s.pid != null ? `pid ${s.pid}` : "—"}
+            </span>
+          </div>
+          {s.goal && (
+            <div className="text-[12px] text-faint truncate mt-0.5" title={s.goal}>
+              {s.goal}
+            </div>
+          )}
+          <div className="flex items-center gap-1 mt-1 text-[11px] text-dim">
+            <span>started {timeAgo(s.started_at)}</span>
+            <button
+              className="ml-auto p-0.5 rounded-sm text-faint hover:text-accent"
+              title={`Copy: cd ${s.cwd} && ${s.cli}`}
+              onClick={() => onCopy(s)}
+            >
+              <Copy size={10} />
+            </button>
+            <button
+              className="p-0.5 rounded-sm text-faint hover:text-accent"
+              title={`Go to this session (${s.cwd})`}
+              onClick={() => onJump(s.id)}
+            >
+              <TerminalSquare size={10} />
+            </button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function ContextPanel() {
-  const { selectedProject, projects, setMode, setFocusTab, setFocusSessionId, pushToast } = useHarbor();
+  const { selectedProject, selectedRoot, projects, setMode, setFocusTab, setFocusSessionId, pushToast } = useHarbor();
   const qc = useQueryClient();
   const [newBranch, setNewBranch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,6 +112,91 @@ export function ContextPanel() {
     setBranchSel(selectedProject?.branch ?? "");
     setCommitMsg("");
   }, [selectedProject?.path, selectedProject?.branch]);
+
+  /** Spawn a shell in `dir` and jump into it (Sessions tab of this project). */
+  const newSessionIn = async (dir: string) => {
+    try {
+      const id = await api.spawnAgent("zsh", dir, ["-l"]);
+      qc.invalidateQueries({ queryKey: ["sessions"] });
+      setFocusSessionId(id);
+      setFocusTab("sessions");
+    } catch (e) {
+      pushToast(`Could not open session in ${dir}: ${String(e)}`, "error");
+    }
+  };
+
+  if (!selectedProject && selectedRoot) {
+    const rootSessions: AgentSession[] = sessionsForRoot(
+      (sessions ?? []).filter((s) => s.status === "running"),
+      selectedRoot,
+      projects.map((x) => x.path),
+    );
+    const label = selectedRoot.split("/").pop() || selectedRoot;
+    return (
+      <div className="h-full overflow-y-auto p-3 text-[14px]">
+        <div className="card p-3 mb-2">
+          <div className="font-semibold text-text mb-1 flex items-center gap-1.5">
+            <Folder size={13} className="text-accent" /> {label}
+            <span className="chip !py-0 !px-1.5 text-[10.5px] text-faint">folder</span>
+          </div>
+          <div className="mono text-[13px] text-faint truncate" title={selectedRoot}>
+            {selectedRoot}
+          </div>
+          <div className="flex items-center gap-2 mt-2 flex-wrap">
+            <button
+              className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
+              onClick={() => api.openInEditor(selectedRoot).catch((e) => pushToast(`Editor: ${e}`, "error"))}
+            >
+              <FolderOpen size={11} /> Editor
+            </button>
+            <button
+              className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
+              onClick={() => newSessionIn(selectedRoot)}
+            >
+              <TerminalSquare size={11} /> Shell
+            </button>
+            <button
+              className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
+              title="Reveal in Finder"
+              onClick={() => api.openInTerminal(selectedRoot).catch(() => {})}
+            >
+              <ExternalLink size={11} /> Finder
+            </button>
+          </div>
+        </div>
+
+        {/* Sessions living in the folder root (e.g. agent cleanup runs) */}
+        <div className="card p-3 mb-2">
+          <div className="flex items-center gap-1.5 mb-1.5">
+            <span className="text-[12px] uppercase tracking-wide text-faint">Sessions</span>
+            <span className="text-[12px] text-dim ml-auto">{rootSessions.length}</span>
+          </div>
+          {rootSessions.length === 0 ? (
+            <div className="text-[12.5px] text-dim">No running sessions in this folder root.</div>
+          ) : (
+            <SessionCards
+              sessions={rootSessions}
+              onCopy={(s) => {
+                const text = `cd ${JSON.stringify(s.cwd)} && ${s.cli}`;
+                navigator.clipboard?.writeText(text).then(
+                  () => pushToast("Copied command", "ok"),
+                  () => pushToast("Copy failed", "error"),
+                );
+              }}
+              onJump={(id) => {
+                setFocusSessionId(id);
+                setFocusTab("sessions");
+              }}
+            />
+          )}
+        </div>
+        <p className="text-[12px] text-dim px-1">
+          This folder is a workspace root, not a git repository itself. Pick a project in the
+          sidebar for branch, diff and worktree actions.
+        </p>
+      </div>
+    );
+  }
 
   if (!selectedProject) {
     return (
@@ -121,18 +258,6 @@ export function ContextPanel() {
       pushToast(`Switched to ${target}`, "ok");
     } catch (e) {
       pushToast(`Checkout failed: ${String(e)}`, "error");
-    }
-  };
-
-  /** Spawn a shell in `dir` and jump into it (Sessions tab of this project). */
-  const newSessionIn = async (dir: string) => {
-    try {
-      const id = await api.spawnAgent("zsh", dir, ["-l"]);
-      qc.invalidateQueries({ queryKey: ["sessions"] });
-      setFocusSessionId(id);
-      setFocusTab("sessions");
-    } catch (e) {
-      pushToast(`Could not open session in ${dir}: ${String(e)}`, "error");
     }
   };
 
@@ -215,50 +340,14 @@ export function ContextPanel() {
         {projectSessions.length === 0 ? (
           <div className="text-[12.5px] text-dim">No running sessions.</div>
         ) : (
-          <ul className="space-y-1.5">
-            {projectSessions.map((s) => (
-              <li
-                key={s.id}
-                className="rounded-sm border border-border/70 bg-panel2/40 px-1.5 py-1"
-              >
-                <div className="flex items-center gap-1.5">
-                  <AgentLogo agent={s.cli} size={12} className="shrink-0" />
-                  <span className="mono text-[13px] text-text2">{s.cli}</span>
-                  {isAgentCli(s.cli) && (
-                    <span className="chip !py-0 !px-1 text-[10.5px] text-accent">agent</span>
-                  )}
-                  <span className="ml-auto mono text-[11px] text-faint">
-                    {s.pid != null ? `pid ${s.pid}` : "—"}
-                  </span>
-                </div>
-                {s.goal && (
-                  <div className="text-[12px] text-faint truncate mt-0.5" title={s.goal}>
-                    {s.goal}
-                  </div>
-                )}
-                <div className="flex items-center gap-1 mt-1 text-[11px] text-dim">
-                  <span>started {timeAgo(s.started_at)}</span>
-                  <button
-                    className="ml-auto p-0.5 rounded-sm text-faint hover:text-accent"
-                    title={`Copy: cd ${s.cwd} && ${s.cli}`}
-                    onClick={() => copySessionInfo(s)}
-                  >
-                    <Copy size={10} />
-                  </button>
-                  <button
-                    className="p-0.5 rounded-sm text-faint hover:text-accent"
-                    title={`Go to this session (${s.cwd})`}
-                    onClick={() => {
-                      setFocusSessionId(s.id);
-                      setFocusTab("sessions");
-                    }}
-                  >
-                    <TerminalSquare size={10} />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <SessionCards
+            sessions={projectSessions}
+            onCopy={copySessionInfo}
+            onJump={(id) => {
+              setFocusSessionId(id);
+              setFocusTab("sessions");
+            }}
+          />
         )}
       </div>
 

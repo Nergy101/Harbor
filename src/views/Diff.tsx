@@ -49,7 +49,7 @@ function HunkLines({ hunk }: { hunk: { header: string; lines: string[] } }) {
 }
 
 export function Diff() {
-  const { selectedProject } = useHarbor();
+  const { selectedProject, selectedRoot } = useHarbor();
   const cwd = selectedProject?.path ?? null;
   const [selected, setSelected] = useState<string | null>(null);
   const [baseOverride, setBaseOverride] = useState<string | null>(null);
@@ -95,7 +95,9 @@ export function Diff() {
   if (!selectedProject) {
     return (
       <div className="h-full flex items-center justify-center text-dim text-[14px] p-4">
-        Select a project to see its diff.
+        {selectedRoot
+          ? "This is a folder root — pick a project in the sidebar to see its diff."
+          : "Select a project to see its diff."}
       </div>
     );
   }

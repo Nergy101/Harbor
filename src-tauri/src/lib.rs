@@ -713,9 +713,6 @@ struct WorktreeOverview {
     last_active: i64,
 }
 
-/// How old a worktree must be before it shows up in Worktrees / cleanup.
-const WORKTREE_MIN_AGE_DAYS: i64 = 14;
-
 /// Best-effort "last activity" timestamp (unix seconds) for a worktree dir:
 /// the newest of the directory's own mtime, its top-level entries (depth 2,
 /// skipping `.git`), and the HEAD commit time. A freshly created worktree
@@ -778,16 +775,9 @@ async fn all_worktrees(state: State<'_, AppState>) -> Result<Vec<WorktreeOvervie
                 if wp == pp || w.path == p.path {
                     continue;
                 }
-                // Keep recent work for a bit: skip worktrees younger than
-                // WORKTREE_MIN_AGE_DAYS (default 14 days).
+                // Age is reported so the UI can filter (default: ≥ 14 days old,
+                // so recent work is kept for a bit).
                 let last_active = worktree_last_active(&wp);
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0);
-                if last_active > 0 && now - last_active < WORKTREE_MIN_AGE_DAYS * 86_400 {
-                    continue;
-                }
                 out.push(WorktreeOverview {
                     project: p.path.clone(),
                     project_name: p.name.clone(),

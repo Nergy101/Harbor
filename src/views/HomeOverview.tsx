@@ -95,6 +95,7 @@ export function HomeOverview({
 }) {
   const {
     selectProject,
+    selectRoot,
     setFocusTab,
     setFocusSessionId,
     setMode,
@@ -186,6 +187,13 @@ export function HomeOverview({
     try {
       const id = await api.resumeSession(cli, cwd, fork);
       qc.invalidateQueries({ queryKey: ["sessions"] });
+      const owner = projectOf(cwd);
+      if (owner) selectProject(owner);
+      else {
+        // Worktree or folder root: pick the matching root folder if known.
+        const root = projects.find((p) => cwd.startsWith(p.root))?.root ?? cwd;
+        selectRoot(root);
+      }
       setFocusSessionId(id);
       setFocusTab("sessions");
       setMode("focus");
@@ -208,7 +216,12 @@ export function HomeOverview({
       const res = await api.agentTask(cwd, kind, undefined, context);
       qc.invalidateQueries({ queryKey: ["sessions"] });
       qc.invalidateQueries({ queryKey: ["allHistory"] });
-      if (project) selectProject(project);
+      if (project) {
+        selectProject(project);
+      } else {
+        // No owning project (e.g. a folder root): select the root in the sidebar.
+        selectRoot(cwd);
+      }
       setFocusSessionId(res.session_id);
       setFocusTab("sessions");
       setMode("focus");

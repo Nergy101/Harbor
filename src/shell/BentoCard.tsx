@@ -8,12 +8,15 @@ export function Spinner({ size = 12, className = "" }: { size?: number; classNam
 
 export function BentoCard({
   title,
+  titleAside,
   action,
   children,
   className = "",
   loading = false,
 }: {
   title: string;
+  /** Optional control rendered right next to the title text (left side). */
+  titleAside?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -22,10 +25,11 @@ export function BentoCard({
 }) {
   return (
     <div className={`card p-4 sm:p-5 min-h-[150px] min-w-0 ${className}`}>
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2 text-[13px] uppercase tracking-[0.07em] text-faint font-semibold">
+      <div className="flex items-center justify-between mb-3 gap-2">
+        <div className="flex items-center gap-2 text-[13px] uppercase tracking-[0.07em] text-faint font-semibold min-w-0">
           {title}
           {loading && <Spinner size={12} />}
+          {titleAside && <span className="normal-case tracking-normal font-normal">{titleAside}</span>}
         </div>
         {action}
       </div>

@@ -9,7 +9,7 @@ import { ChevronDown, History, Plus, RotateCcw, Split, Square, TerminalSquare, X
 import { api, type AgentSession, type SavedSession } from "@/lib/tauri";
 import { XTermView, notify } from "@/shell/XTermView";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { agentForProject, isAgentCli, sessionsForProject } from "@/lib/agents";
+import { agentForProject, agentForRoot, isAgentCli, sessionsForProject, sessionsForRoot } from "@/lib/agents";
 import { useHarbor } from "@/store";
 
 interface SessionTab {
@@ -23,6 +23,7 @@ export function Sessions() {
   const {
     projects,
     selectedProject,
+    selectedRoot,
     planSessions,
     setFocusTab,
     focusSessionId,
@@ -50,7 +51,11 @@ export function Sessions() {
   // should follow (-1 = at the end, 0 = at the very front).
   const insertAfterRef = useRef<number | null>(null);
 
-  const cwd = selectedProject?.path ?? null;
+  // Selected project, or — when a root folder is selected in the left sidebar
+  // — the root folder itself (sessions that live directly in it, e.g. the
+  // worktree cleanup agent).
+  const cwd = selectedProject?.path ?? selectedRoot ?? null;
+  const scopeName = selectedProject?.name ?? (selectedRoot ? selectedRoot.split("/").pop() || selectedRoot : null);
 
   const { data: allSessions } = useQuery({
     queryKey: ["sessions"],
@@ -117,10 +122,14 @@ export function Sessions() {
   const allPaths = useMemo(() => projects.map((p) => p.path), [projects]);
   const projectSessions: AgentSession[] = useMemo(() => {
     if (!cwd) return [];
-    return sessionsForProject(allSessions, cwd, allPaths).filter(
-      (s) => s.status === "running",
-    );
-  }, [allSessions, cwd, allPaths]);
+    const running = (allSessions ?? []).filter((s) => s.status === "running");
+    if (selectedRoot && !selectedProject) {
+      // Root folder scope: sessions in the root itself, or under it that no
+      // project owns (projects own their own dirs/worktrees, not the root).
+      return sessionsForRoot(running, cwd, allPaths);
+    }
+    return sessionsForProject(running, cwd, allPaths);
+  }, [allSessions, cwd, allPaths, selectedRoot, selectedProject]);
 
   // A session started outside any project (e.g. Home's worktree cleanup runs
   // the agent in a folder root like ~/code) still gets a tab here while it is
@@ -251,14 +260,14 @@ export function Sessions() {
           st.setSessionAttention(t.id, true);
           notify(
             `${t.cli} is waiting`,
-            `${selectedProject?.name ?? t.cli}${t.title ? ` — ${t.title}` : ""}`,
+            `${scopeName ?? t.cli}${t.title ? ` — ${t.title}` : ""}`,
           );
         }
       }
     };
     const timer = setInterval(tick, 1500);
     return () => clearInterval(timer);
-  }, [orderedTabs, activeId, selectedProject?.name]);
+  }, [orderedTabs, activeId, scopeName]);
 
   const active = orderedTabs.find((t) => t.id === activeId) ?? orderedTabs[0] ?? null;
 
@@ -347,7 +356,13 @@ export function Sessions() {
     setActiveId,
   };
   useEffect(() => {
-    const configured = cfg ? (selectedProject ? agentForProject(cfg, selectedProject) : "claude") : "claude";
+    const configured = cfg
+      ? selectedProject
+        ? agentForProject(cfg, selectedProject)
+        : selectedRoot
+          ? agentForRoot(cfg, selectedRoot)
+          : "claude"
+      : "claude";
     setSessionActions({
       newShell: () => void actionsRef.current.spawn("zsh", ["-l"]),
       newAgent: (cli?: string) => void actionsRef.current.spawn(cli ?? configured, []),
@@ -363,7 +378,7 @@ export function Sessions() {
     });
     return () => setSessionActions({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, selectedProject?.path, setSessionActions]);
+  }, [cfg, selectedProject?.path, selectedRoot, setSessionActions]);
 
   // Terminal-style keybinds: ⌘T → new shell session, ⌘W → close active session.
   // Registered globally while the Sessions view is mounted (i.e. the Focus
@@ -405,15 +420,17 @@ export function Sessions() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (!selectedProject) {
+  if (!cwd || !scopeName) {
     return (
       <div className="h-full flex items-center justify-center text-dim text-[14px] p-4">
-        Select a project to open sessions.
+        Select a project or folder to open sessions.
       </div>
     );
   }
 
-  const configuredAgent = (cfg ? agentForProject(cfg, selectedProject) : "claude") ?? "claude";
+  const configuredAgent =
+    (cfg ? (selectedProject ? agentForProject(cfg, selectedProject) : agentForRoot(cfg, selectedRoot!)) : "claude") ??
+    "claude";
 
   return (
     <div className="h-full flex flex-col bg-bg min-h-0">
@@ -591,7 +608,7 @@ export function Sessions() {
           ))}
         {!active && (
           <div className="h-full flex flex-col items-center justify-center gap-2 text-dim text-[14px] p-4 text-center">
-            <span>No sessions in {selectedProject.name} yet.</span>
+            <span>No sessions in {scopeName} yet.</span>
             <div className="flex items-center gap-2">
               <button
                 className="btn-ghost !py-1 !px-2.5 text-[13px] inline-flex items-center gap-1"

@@ -14,7 +14,7 @@ import { AgentLogo } from "@/shell/AgentLogo";
 type Mode = "ticket" | "prompt";
 
 export function Plan() {
-  const { selectedProject, setFocusTab, planSessions, setPlanSession, setFocusSessionId } = useHarbor();
+  const { selectedProject, selectedRoot, setFocusTab, planSessions, setPlanSession, setFocusSessionId } = useHarbor();
   const planSession = selectedProject
     ? Object.values(planSessions)
         .filter((ps) => ps.cwd === selectedProject.path || ps.cwd.startsWith(`${selectedProject.path}/`))
@@ -64,8 +64,9 @@ export function Plan() {
     return (
       <div className="text-muted">
         <p className="mb-2">
-          Select a project to start planning. Press <span className="mono text-accent">⌘K</span> to
-          jump to one.
+          {selectedRoot
+            ? "This is a folder root — pick a project in the sidebar to start planning, or open Sessions for agents running in this folder."
+            : "Select a project to start planning. Press ⌘K to jump to one."}
         </p>
       </div>
     );

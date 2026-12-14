@@ -68,7 +68,9 @@ export function CommandPalette() {
     setPaletteOpen,
     projects,
     selectProject,
+    selectRoot,
     selectedProject,
+    selectedRoot,
     setSettingsOpen,
     setMode,
     setFocusTab,
@@ -120,13 +122,34 @@ export function CommandPalette() {
 
   const q = query.trim();
 
+  // A selected root folder behaves like a pseudo project in the palette.
+  const rootAsProject = useMemo(() => {
+    if (!selectedRoot) return null;
+    const name = selectedRoot.split("/").pop() || selectedRoot;
+    const pseudo = {
+      path: selectedRoot,
+      name,
+      root: selectedRoot,
+      remote: null,
+      branch: null,
+      dirty: false,
+      ahead: 0,
+      behind: 0,
+      last_commit: null,
+      last_commit_ts: null,
+      stack: null,
+    } as (typeof projects)[number];
+    return pseudo;
+  }, [selectedRoot]);
+
   // Spawning from the palette needs a project: prefer the selected project,
   // else the best-matching project.
   const targetProject = useMemo(() => {
     if (selectedProject) return selectedProject;
+    if (rootAsProject) return rootAsProject;
     const m = projects.find((p) => fuzzy(`${p.name} ${p.branch ?? ""} ${p.path}`, q));
     return m ?? null;
-  }, [selectedProject, projects, q]);
+  }, [selectedProject, rootAsProject, projects, q]);
 
   const openProject = (p: (typeof projects)[number]) => selectProject(p);
 
@@ -210,7 +233,16 @@ export function CommandPalette() {
           </>
         ),
         onSelect: () => {
-          if (selectedProject && sessionActions.newShell) {
+          if (rootAsProject && !selectedProject) {
+            // Root selected: let Sessions handle it if mounted, else spawn in root.
+            if (sessionActions.newShell) {
+              goSessions(() => sessionActions.newShell!());
+            } else {
+              selectRoot(rootAsProject.path);
+              setFocusTab("sessions");
+              setTimeout(() => useHarbor.getState().sessionActions.newShell?.(), 250);
+            }
+          } else if (selectedProject && sessionActions.newShell) {
             goSessions(() => sessionActions.newShell!());
           } else {
             selectProject(targetProject);
@@ -230,7 +262,15 @@ export function CommandPalette() {
           </>
         ),
         onSelect: async () => {
-          if (selectedProject && sessionActions.newAgent) {
+          if (rootAsProject && !selectedProject) {
+            if (sessionActions.newAgent) {
+              goSessions(() => sessionActions.newAgent!());
+            } else {
+              selectRoot(rootAsProject.path);
+              setFocusTab("sessions");
+              setTimeout(() => useHarbor.getState().sessionActions.newAgent?.(), 250);
+            }
+          } else if (selectedProject && sessionActions.newAgent) {
             goSessions(() => sessionActions.newAgent!());
           } else {
             selectProject(targetProject);
@@ -376,7 +416,11 @@ export function CommandPalette() {
           ),
           onSelect: async () => {
             const id = await api.resumeSession(cli, targetProject.path, false);
-            if (selectedProject?.path !== targetProject.path) selectProject(targetProject);
+            if (rootAsProject && !selectedProject) {
+              if (selectedRoot !== rootAsProject.path) selectRoot(rootAsProject.path);
+            } else if (selectedProject?.path !== targetProject.path) {
+              selectProject(targetProject);
+            }
             setFocusSessionId(id);
             setFocusTab("sessions");
             qc.invalidateQueries({ queryKey: ["sessions"] });
@@ -434,6 +478,9 @@ export function CommandPalette() {
     worktrees,
     boards,
     selectedProject,
+    selectedRoot,
+    rootAsProject,
+    selectRoot,
     targetProject,
     sessionActions,
     qc,

@@ -9,7 +9,7 @@ import { AgentLogo } from "@/shell/AgentLogo";
 import { agentForProject, agentForRoot } from "@/lib/agents";
 
 export function Navigator() {
-  const { projects, selectedProject, selectProject } = useHarbor();
+  const { projects, selectedProject, selectedRoot, selectProject, selectRoot } = useHarbor();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const { data: worktrees } = useQuery({
@@ -28,17 +28,32 @@ export function Navigator() {
     <div className="h-full overflow-y-auto p-2 text-[14px]">
       {Object.entries(byRoot).map(([root, projs]) => (
         <div key={root} className="mb-1">
-          <button
-            className="flex items-center gap-1.5 w-full text-left px-2 py-1.5 rounded-sm text-faint hover:text-text hover:bg-panel transition-colors"
-            onClick={() => setExpanded((e) => ({ ...e, [root]: !e[root] }))}
+          <div
+            className={`flex items-center gap-0.5 w-full rounded-sm transition-colors ${
+              selectedRoot === root ? "bg-panel2 text-text" : "text-faint hover:bg-panel"
+            }`}
           >
-            <ChevronRight
-              size={14}
-              className={`transition-transform ${expanded[root] ? "rotate-90" : ""}`}
-            />
-            <AgentLogo agent={agentForRoot(cfg, root)} size={15} />
-            <span className="mono text-[13.5px] truncate">{root}</span>
-          </button>
+            <button
+              className="shrink-0 px-1 py-2 text-faint hover:text-text transition-colors"
+              title={expanded[root] ?? true ? "Collapse folder" : "Expand folder"}
+              onClick={() => setExpanded((e) => ({ ...e, [root]: !(e[root] ?? true) }))}
+            >
+              <ChevronRight
+                size={14}
+                className={`transition-transform ${expanded[root] ?? true ? "rotate-90" : ""}`}
+              />
+            </button>
+            <button
+              className="flex items-center gap-1.5 flex-1 min-w-0 text-left px-1 py-1.5 hover:text-text transition-colors"
+              title={`${root} — open the folder itself (sessions in the folder root, e.g. agent cleanups)`}
+              onClick={() => selectRoot(root)}
+            >
+              <AgentLogo agent={agentForRoot(cfg, root)} size={15} />
+              <span className="mono text-[13.5px] truncate">
+                {root.replace(/^\/Users\/[^/]+/, "~")}
+              </span>
+            </button>
+          </div>
           {(expanded[root] ?? true) &&
             projs.map((p) => (
               <div key={p.path}>

@@ -8,13 +8,23 @@ import { api, type ProjectInfo, type WorktreeOverview } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
 
+type AgeFilter = "2w" | "1w" | "all";
+const AGE_FILTERS: Record<AgeFilter, { label: string; secs: number }> = {
+  "2w": { label: "2 weeks", secs: 14 * 86_400 },
+  "1w": { label: "1 week", secs: 7 * 86_400 },
+  all: { label: "any age", secs: 0 },
+};
+
 const btn =
   "inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-50";
 
 export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
-  const { selectProject, setFocusTab, setFocusSessionId, setMode, pushToast } = useHarbor();
+  const { selectProject, selectRoot, setFocusTab, setFocusSessionId, setMode, pushToast } = useHarbor();
   const qc = useQueryClient();
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  // Age filter: recent worktrees are kept for a bit (default: only list worktrees
+  // with no activity in the last 2 weeks; 1 week / all loosen that).
+  const [ageFilter, setAgeFilter] = useState<AgeFilter>("2w");
 
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const { data: worktrees, isLoading: wtLoading } = useQuery({
@@ -23,10 +33,16 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
     refetchInterval: 15000,
   });
 
+  const minAgeSecs = AGE_FILTERS[ageFilter].secs;
+  const visibleWorktrees = useMemo(() => {
+    const now = Math.floor(Date.now() / 1000);
+    return (worktrees ?? []).filter((w) => minAgeSecs === 0 || now - w.last_active >= minAgeSecs);
+  }, [worktrees, minAgeSecs]);
+
   // Group worktrees by the configured folder (root) of their project.
   const groups = useMemo(() => {
     const byRoot = new Map<string, { root: string; label: string; items: WorktreeOverview[] }>();
-    for (const w of worktrees ?? []) {
+    for (const w of visibleWorktrees) {
       const project = projects.find((p) => p.path === w.project);
       const root = project?.root ?? w.project.replace(/\/[^/]+$/, "");
       let g = byRoot.get(root);
@@ -39,13 +55,16 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
       g.items.push(w);
     }
     return [...byRoot.values()].sort((a, b) => a.label.localeCompare(b.label));
-  }, [worktrees, projects, cfg]);
+  }, [visibleWorktrees, projects, cfg]);
 
-  const openSession = (cwd: string) => {
+  const openSession = (cwd: string, projectPath: string) => {
     api
       .spawnAgent("zsh", cwd, ["-l"])
       .then((id) => {
         qc.invalidateQueries({ queryKey: ["sessions"] });
+        // Worktree sessions belong to their project (longest-prefix owner).
+        const owner = projects.find((p) => p.path === projectPath);
+        if (owner) selectProject(owner);
         setFocusSessionId(id);
         setFocusTab("sessions");
         setMode("focus");
@@ -69,11 +88,9 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
       const res = await api.agentTask(g.root, "worktrees", undefined, context);
       qc.invalidateQueries({ queryKey: ["sessions"] });
       qc.invalidateQueries({ queryKey: ["allHistory"] });
-      // Select any project in this folder (so Focus has a project context);
-      // the agent session itself lives in the folder root and is shown as a
-      // pinned tab in Sessions.
-      const owner = projects.find((p) => p.root === g.root) ?? null;
-      if (owner) selectProject(owner);
+      // Select the folder root itself (e.g. ~/code) — Focus's left sidebar
+      // highlights it, and Sessions shows sessions living in the root.
+      selectRoot(g.root);
       setFocusSessionId(res.session_id);
       setFocusTab("sessions");
       setMode("focus");
@@ -90,11 +107,28 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
       title="Worktrees"
       className="md:col-span-2 min-w-0"
       loading={wtLoading}
+      titleAside={
+        <span className="inline-flex items-center gap-2">
+          <span className="text-[12px] text-dim">older than</span>
+          <select
+            className="bg-panel2 border border-border rounded-sm text-[12.5px] text-muted px-1.5 py-0.5 outline-none hover:border-border-strong"
+            value={ageFilter}
+            onChange={(e) => setAgeFilter(e.target.value as AgeFilter)}
+            title="Only show worktrees older than…"
+          >
+            <option value="2w">2 weeks</option>
+            <option value="1w">1 week</option>
+            <option value="all">all</option>
+          </select>
+        </span>
+      }
       action={
         worktrees && worktrees.length > 0 ? (
-          <span className="text-[12.5px] text-dim">
-            {worktrees.length} worktree{worktrees.length === 1 ? "" : "s"} · {groups.length} folder
-            {groups.length === 1 ? "" : "s"} · older than 2 weeks
+          <span className="text-[12.5px] text-dim shrink-0">
+            {visibleWorktrees.length}
+            {visibleWorktrees.length !== worktrees.length ? ` / ${worktrees.length}` : ""} worktree
+            {worktrees.length === 1 ? "" : "s"} · {groups.length} folder
+            {groups.length === 1 ? "" : "s"}
           </span>
         ) : undefined
       }
@@ -104,10 +138,11 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
           <Spinner size={12} />
           <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
         </div>
-      ) : !worktrees || worktrees.length === 0 ? (
+      ) : visibleWorktrees.length === 0 ? (
         <p className="text-dim text-[14px] py-1">
-          No extra worktrees older than 2 weeks (recent ones are hidden). Create one from a project's
-          context panel (right side, Worktrees).
+          {worktrees && worktrees.length > 0
+            ? `No worktrees matching “${AGE_FILTERS[ageFilter].label}” — ${worktrees.length} hidden by the age filter.`
+            : "No extra worktrees. Create one from a project's context panel (right side, Worktrees)."}
         </p>
       ) : (
         <div className="grid grid-cols-1 min-[1300px]:grid-cols-2 gap-2">
@@ -148,7 +183,7 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
                       <button
                         className={btn}
                         title="Start a shell session in this worktree"
-                        onClick={() => openSession(w.path)}
+                        onClick={() => openSession(w.path, w.project)}
                       >
                         <TerminalSquare size={12} /> Shell
                       </button>
@@ -171,13 +206,13 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
           ))}
         </div>
       )}
-      {worktrees && worktrees.length > 0 && (
+      {visibleWorktrees.length > 0 && (
         <p className="text-[12px] text-dim mt-3">
           <span className="text-muted">Ask agent which to remove</span> starts the agent in that
           folder (e.g. <span className="mono">~/code</span>) with a prompt to review its worktrees
           and propose which are outdated to remove and which to keep — it won't remove anything
-          without your go-ahead. Only worktrees with no activity in the last 2 weeks are listed, so
-          recent work is kept.
+          without your go-ahead. Only worktrees with no activity in the last {AGE_FILTERS[ageFilter].label}
+          {" "}are listed (switch the filter to include recent work).
         </p>
       )}
     </BentoCard>

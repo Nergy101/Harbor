@@ -99,3 +99,22 @@ export function sessionsForProject<T extends { cwd: string }>(
   if (!projectPath) return [];
   return (sessions ?? []).filter((s) => sessionBelongsTo(s.cwd, projectPath, allProjectPaths));
 }
+
+/**
+ * Sessions that live directly in a workspace root folder (e.g. the worktree
+ * cleanup agent running in `~/code`): their cwd is the root itself, or under
+ * it but not owned by any project.
+ */
+export function sessionsForRoot<T extends { cwd: string }>(
+  sessions: T[] | undefined,
+  rootPath: string | null | undefined,
+  allProjectPaths: string[],
+): T[] {
+  if (!rootPath) return [];
+  const norm = rootPath.replace(/\/+$/, "");
+  return (sessions ?? []).filter(
+    (s) =>
+      s.cwd === norm ||
+      (s.cwd.startsWith(`${norm}/`) && !allProjectPaths.some((p) => sessionBelongsTo(s.cwd, p, allProjectPaths))),
+  );
+}

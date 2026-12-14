@@ -66,6 +66,13 @@ interface HarborState {
   selectedProject: ProjectInfo | null;
   selectProject: (p: ProjectInfo | null) => void;
 
+  /** Selected configured root folder (e.g. `/Users/chris/code`) — a folder
+   * selection that is mutually exclusive with `selectedProject`. Used when
+   * selecting a root in the Navigator or when a session lives directly in a
+   * root (e.g. the worktree cleanup agent runs there). */
+  selectedRoot: string | null;
+  selectRoot: (root: string | null) => void;
+
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
 
@@ -133,13 +140,28 @@ export const useHarbor = create<HarborState>((set, get) => ({
   selectProject: (selectedProject) =>
     set((st) => ({
       selectedProject,
-      mode: selectedProject ? "focus" : "home",
+      selectedRoot: null,
+      mode: selectedProject || st.selectedRoot ? "focus" : "home",
       // Switching to a different project drops the remembered focus session
       // (it belonged to the old project). Same-tick callers that set a new
       // focusSessionId right after this still win.
       focusSessionId:
         st.selectedProject?.path === selectedProject?.path ? st.focusSessionId : null,
     })),
+
+  selectedRoot: null,
+  selectRoot: (selectedRoot) =>
+    set((st) => {
+      const same = st.selectedRoot === selectedRoot;
+      // null clears the selection (and goes home) unless a project is selected.
+      if (selectedRoot === null && st.selectedProject) return { selectedRoot: null };
+      return {
+        selectedRoot,
+        selectedProject: null,
+        mode: selectedRoot ? "focus" : st.selectedProject ? "focus" : "home",
+        focusSessionId: same ? st.focusSessionId : null,
+      };
+    }),
 
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),

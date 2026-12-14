@@ -89,7 +89,7 @@ export interface WorktreeOverview {
   path: string;
   branch: string;
   dirty: boolean;
-  /** Unix seconds of most recent activity — only worktrees older than 14 days are listed. */
+  /** Unix seconds of most recent activity (used to filter by age). */
   last_active: number;
 }
 

@@ -61,12 +61,13 @@ export default function App() {
         // When Sessions is already mounted it handles ⌘T itself (so the new
         // tab can be inserted right after the active one).
         const sessionsMounted = st.mode === "focus" && st.focusTab === "sessions";
-        if (st.selectedProject && !sessionsMounted) {
+        const shellDir = st.selectedProject?.path ?? st.selectedRoot;
+        if (shellDir && !sessionsMounted) {
           e.preventDefault();
           st.setMode("focus");
           st.setFocusTab("sessions");
           api
-            .spawnAgent("zsh", st.selectedProject.path, ["-l"])
+            .spawnAgent("zsh", shellDir, ["-l"])
             .then((id) => {
               st.setFocusSessionId(id);
               qc.invalidateQueries({ queryKey: ["sessions"] });
@@ -80,9 +81,9 @@ export default function App() {
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "n") {
         const st = useHarbor.getState();
-        if (st.selectedProject) {
+        if (st.selectedProject || st.selectedRoot) {
           e.preventDefault();
-          st.setFocusTab("plan");
+          st.setFocusTab(st.selectedProject ? "plan" : "sessions");
           st.setMode("focus");
         }
       }
