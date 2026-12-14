@@ -279,41 +279,60 @@ export function Home() {
               Star a project or folder in Folders to pin it here for quick access.
             </p>
           ) : (
-            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
-              {bookmarkedRoots.map((abs) => {
-                const label = abs.replace(/^\/Users\/[^/]+/, "~");
-                return (
-                  <div key={abs} className="flex items-center gap-1.5 group min-w-0">
-                    <button
-                      className="p-1 rounded-sm text-warn hover:text-warn transition-colors shrink-0"
-                      title="Remove bookmark"
-                      onClick={() => onToggleBookmark(abs)}
-                    >
-                      <Star size={14} className="fill-warn text-warn" />
-                    </button>
-                    <button
-                      className="flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
-                      title={`Open a shell session in ${abs}`}
-                      onClick={() => openRootSession(abs)}
-                    >
-                      <AgentLogo agent={agentForRoot(cfg, abs)} size={16} className="shrink-0" />
-                      <span className="mono text-[14.5px] text-text2 truncate">{label}</span>
-                      <span className="ml-auto text-[12px] text-faint shrink-0">folder</span>
-                    </button>
+            <>
+              {bookmarkedRoots.length > 0 && (
+                <div>
+                  <div className="text-[12px] uppercase tracking-wide text-faint mb-1.5">Folders</div>
+                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
+                    {bookmarkedRoots.map((abs) => {
+                      const label = abs.replace(/^\/Users\/[^/]+/, "~");
+                      return (
+                        <div key={abs} className="flex items-center gap-1.5 group min-w-0">
+                          <button
+                            className="p-1 rounded-sm text-warn hover:text-warn transition-colors shrink-0"
+                            title="Remove bookmark"
+                            onClick={() => onToggleBookmark(abs)}
+                          >
+                            <Star size={14} className="fill-warn text-warn" />
+                          </button>
+                          <button
+                            className="flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+                            title={`Open a shell session in ${abs}`}
+                            onClick={() => openRootSession(abs)}
+                          >
+                            <AgentLogo agent={agentForRoot(cfg, abs)} size={16} className="shrink-0" />
+                            <span className="mono text-[14.5px] text-text2 truncate">{label}</span>
+                            <span className="ml-auto text-[12px] text-faint shrink-0">folder</span>
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
-              {bookmarked.map((p) => (
-                <ProjectRow
-                  key={p.path}
-                  p={p}
-                  agent={agentForProject(cfg, p)}
-                  bookmarked
-                  onToggleBookmark={() => onToggleBookmark(p.path)}
-                  onOpen={() => selectProject(p)}
-                />
-              ))}
-            </div>
+                </div>
+              )}
+              {bookmarkedRoots.length > 0 && bookmarked.length > 0 && (
+                <div className="border-t border-border my-3" />
+              )}
+              {bookmarked.length > 0 && (
+                <div>
+                  {bookmarkedRoots.length > 0 && (
+                    <div className="text-[12px] uppercase tracking-wide text-faint mb-1.5">Projects</div>
+                  )}
+                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
+                    {bookmarked.map((p) => (
+                      <ProjectRow
+                        key={p.path}
+                        p={p}
+                        agent={agentForProject(cfg, p)}
+                        bookmarked
+                        onToggleBookmark={() => onToggleBookmark(p.path)}
+                        onOpen={() => selectProject(p)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </BentoCard>
 
