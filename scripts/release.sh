@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+#
+# Harbor release script — bump the version, commit, tag and push.
+#
+#   ./scripts/release.sh 0.2.0          # release version 0.2.0
+#   ./scripts/release.sh --bump patch   # next patch version (0.1.0 → 0.1.1)
+#   ./scripts/release.sh --bump minor   # next minor version (0.1.0 → 0.2.0)
+#   ./scripts/release.sh --bump major   # next major version (0.1.0 → 1.0.0)
+#
+# What it does, in order:
+#   1. Validates the version is semver (x.y.z, optional -prerelease / +build),
+#      and is newer than the current version in package.json.
+#   2. Bumps the version in every manifest that carries it:
+#        package.json             (npm)
+#        package-lock.json        (lockfile root entries)
+#        src-tauri/tauri.conf.json (Tauri bundle version)
+#        src-tauri/Cargo.toml     (Rust crate)
+#        src-tauri/Cargo.lock     (the harbor [[package]] entry)
+#   3. Commits the bump:  🔖 chore(release): vX.Y.Z
+#   4. Tags the commit:   vX.Y.Z   (annotated)
+#   5. Pushes the commit and the tag to origin → triggers
+#      .github/workflows/release.yml, which builds and publishes the
+#      Windows/macOS/Linux (x86_64 + aarch64) installers as one GitHub Release.
+#
+# Options:
+#   --bump <patch|minor|major>   Compute the next version from package.json
+#   --dry-run                    Print what would happen; change nothing
+#   --no-push                    Commit + tag locally, don't push
+#   --allow-branch               Don't ask for confirmation on a non-main branch
+#   --allow-downgrade            Permit a version lower than the current one
+#   --skip-checks                Don't run the pre-release checks before bumping
+#   -h, --help                   This help
+#
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+# ── helpers ────────────────────────────────────────────────────────────────
+usage() {
+  sed -n '2,/^set -euo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+die() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+# Read the current version from package.json.
+current_version() {
+  node -p "require('./package.json').version"
+}
+
+# semver comparison: returns 0 when $1 > $2 (ignores build metadata, handles
+# pre-release: 1.0.0-rc.1 < 1.0.0).
+semver_gt() {
+  node -e '
+    const [a, b] = process.argv.slice(1);
+    const cmp = (x, y) => {
+      const [ac, ap] = x.split("+")[0].split("-", 2);
+      const [bc, bp] = y.split("+")[0].split("-", 2);
+      const an = ac.split(".").map(Number), bn = bc.split(".").map(Number);
+      for (let i = 0; i < 3; i++) if (an[i] !== bn[i]) return an[i] - bn[i];
+      if (ap === bp) return 0;
+      if (ap === undefined) return 1; // release > pre-release
+      if (bp === undefined) return -1;
+      return ap < bp ? -1 : ap > bp ? 1 : 0;
+    };
+    process.exit(cmp(a, b) > 0 ? 0 : 1);
+  ' "$1" "$2"
+}
+
+# ── arguments ──────────────────────────────────────────────────────────────
+VERSION=""
+BUMP=""
+DRY_RUN=0
+NO_PUSH=0
+ALLOW_BRANCH=0
+ALLOW_DOWNGRADE=0
+SKIP_CHECKS=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage 0 ;;
+    --bump)
+      [ $# -ge 2 ] || die "--bump needs a value: patch, minor or major"
+      BUMP="$2"; shift 2 ;;
+    --bump=*) BUMP="${1#*=}"; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    --no-push) NO_PUSH=1; shift ;;
+    --allow-branch) ALLOW_BRANCH=1; shift ;;
+    --allow-downgrade) ALLOW_DOWNGRADE=1; shift ;;
+    --skip-checks) SKIP_CHECKS=1; shift ;;
+    -*) die "unknown option: $1 (try --help)" ;;
+    *)
+      [ -z "$VERSION" ] || die "more than one version given: '$VERSION' and '$1'"
+      VERSION="$1"; shift ;;
+  esac
+done
+
+CURRENT="$(current_version)"
+
+if [ -n "$BUMP" ] && [ -n "$VERSION" ]; then
+  die "give either a version or --bump, not both"
+fi
+
+if [ -n "$BUMP" ]; then
+  case "$BUMP" in
+    patch|minor|major)
+      VERSION="$(node -e '
+        const [maj, min, pat] = process.argv[1].split("+")[0].split("-")[0].split(".").map(Number);
+        const b = process.argv[2];
+        const next = b === "major" ? [maj + 1, 0, 0] : b === "minor" ? [maj, min + 1, 0] : [maj, min, pat + 1];
+        console.log(next.join("."));
+      ' "$CURRENT" "$BUMP")" ;;
+    *) die "--bump must be patch, minor or major (got '$BUMP')" ;;
+  esac
+fi
+
+VERSION="${VERSION#v}"   # tolerate a leading v
+
+if [ -z "$VERSION" ]; then
+  echo "Error: no version given." >&2
+  echo "Usage: $0 <version> | --bump <patch|minor|major>  (see --help)" >&2
+  exit 1
+fi
+
+# x.y.z with optional -prerelease and +build metadata
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+  die "version must be semver, e.g. 0.2.0 or 1.0.0-rc.1 (got '$VERSION')"
+fi
+
+if [ "$VERSION" = "$CURRENT" ]; then
+  die "version is already $CURRENT"
+fi
+
+if [ "$ALLOW_DOWNGRADE" -eq 0 ] && ! semver_gt "$VERSION" "$CURRENT"; then
+  die "version $VERSION is not newer than the current $CURRENT (pass --allow-downgrade to override)"
+fi
+
+TAG="v${VERSION}"
+
+# ── preconditions ───────────────────────────────────────────────────────────
+if [ -n "$(git status --porcelain)" ]; then
+  die "working tree is not clean. Commit or stash changes first."
+fi
+
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$BRANCH" != "main" ] && [ "$BRANCH" != "master" ] && [ "$ALLOW_BRANCH" -eq 0 ]; then
+  if [ ! -t 0 ]; then
+    die "not on main (currently '$BRANCH'); pass --allow-branch to proceed"
+  fi
+  echo "Warning: not on main branch (currently on '$BRANCH'). Continue? [y/N]" >&2
+  read -r answer
+  [[ "$answer" =~ ^[Yy]$ ]] || exit 1
+fi
+
+if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+  die "tag $TAG already exists"
+fi
+
+if git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1; then
+  die "tag $TAG already exists on origin"
+fi
+
+echo "Harbor release: ${CURRENT} → ${VERSION}  (tag ${TAG})"
+
+# ── pre-release checks ───────────────────────────────────────────────────────
+if [ "$SKIP_CHECKS" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+  echo "Running pre-release checks (type-check + build)..."
+  npm run build
+  echo "Checking the Rust backend..."
+  (cd src-tauri && cargo clippy --quiet -- -D warnings && cargo test --quiet)
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "Dry run — would bump:"
+  echo "  package.json              ${CURRENT} → ${VERSION}"
+  echo "  package-lock.json         ${CURRENT} → ${VERSION}"
+  echo "  src-tauri/tauri.conf.json ${CURRENT} → ${VERSION}"
+  echo "  src-tauri/Cargo.toml      ${CURRENT} → ${VERSION}"
+  echo "  src-tauri/Cargo.lock      ${CURRENT} → ${VERSION}"
+  echo "Then: git commit -m '🔖 chore(release): v${VERSION}', git tag -a ${TAG}, git push origin ${BRANCH} ${TAG}"
+  exit 0
+fi
+
+# ── bump manifests ───────────────────────────────────────────────────────────
+echo "Bumping manifests to $VERSION..."
+
+VERSION="$VERSION" node -e '
+  const fs = require("fs");
+  const v = process.env.VERSION;
+
+  const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+  pkg.version = v;
+  fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+  const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+  lock.version = v;
+  if (lock.packages && lock.packages[""]) lock.packages[""].version = v;
+  fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
+
+  const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+  tauri.version = v;
+  fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(tauri, null, 2) + "\n");
+
+  // Cargo.toml: the first `version = "..."` at the top of the [package] section.
+  const cargoPath = "src-tauri/Cargo.toml";
+  const cargo = fs.readFileSync(cargoPath, "utf8");
+  const bumped = cargo.replace(/^version = ".*"$/m, `version = "${v}"`);
+  if (bumped === cargo) throw new Error("could not find the package version in src-tauri/Cargo.toml");
+  fs.writeFileSync(cargoPath, bumped);
+
+  // src-tauri/Cargo.lock: the [[package]] block whose name is "harbor".
+  const lockPath = "src-tauri/Cargo.lock";
+  const cl = fs.readFileSync(lockPath, "utf8");
+  const clBumped = cl.replace(
+    /(\[\[package\]\]\nname = "harbor"\nversion = )"[^"]+"/,
+    `$1"${v}"`
+  );
+  if (clBumped === cl) throw new Error("could not find the harbor package in src-tauri/Cargo.lock");
+  fs.writeFileSync(lockPath, clBumped);
+'
+
+# Sanity check: all four manifests agree.
+for f in package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml; do
+  grep -q "$VERSION" "$f" || die "version bump did not land in $f"
+done
+
+# ── commit + tag + push ──────────────────────────────────────────────────────
+git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+
+git commit -m "🔖 chore(release): v${VERSION}"
+git tag -a "$TAG" -m "Harbor ${TAG}"
+
+if [ "$NO_PUSH" -eq 1 ]; then
+  echo "Committed and tagged ${TAG} locally (--no-push). Push with: git push origin ${BRANCH} ${TAG}"
+  exit 0
+fi
+
+echo "Pushing commit and tag ${TAG} to origin..."
+git push origin "$BRANCH" "$TAG"
+
+echo "Done. Release ${TAG} triggered — .github/workflows/release.yml is building Windows/macOS/Linux installers."
+echo "Watch progress: $(git remote get-url origin 2>/dev/null | sed -E 's#(git@github.com:|https://github.com/)([^/]+/[^/.]+)(\\.git)?#https://github.com/\\2#')/actions"

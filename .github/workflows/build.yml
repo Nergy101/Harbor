@@ -1,0 +1,99 @@
+name: Build
+
+# Code checks for Harbor (Tauri 2 + React/TypeScript + Rust). Runs on every push
+# to main and every pull request. Single OS (ubuntu) — the app code is
+# platform-agnostic; the per-platform bundle builds happen in release.yml.
+#
+#   frontend  tsc + vite build   (same as `make check` / `npm run build`)
+#   rust      cargo check, clippy -D warnings, cargo test, cargo fmt --check
+#   build     aggregate job — the one to require in branch protection
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  frontend:
+    name: Frontend (TypeScript + Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check + build
+        run: npm run build
+
+  rust:
+    name: Rust (Tauri backend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # Tauri v2 on Linux needs webkit2gtk + friends to compile (the tauri
+      # crate links them even for `cargo check` / `cargo test`).
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            patchelf pkg-config libssl-dev
+
+      - name: cargo fmt --check
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy -- -D warnings
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test
+
+  # Single stable check to require on the branch.
+  build:
+    name: Build
+    needs: [frontend, rust]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify no build job failed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
+              echo "::error::a build job reported '$r'"
+              exit 1
+            fi
+          done
+          echo "all build jobs passed or were skipped as unchanged"
