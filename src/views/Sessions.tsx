@@ -178,12 +178,27 @@ export function Sessions() {
   // Terminal-style keybinds: ⌘T → new shell session, ⌘W → close active session.
   // Registered globally while the Sessions view is mounted (i.e. the Focus
   // tab is Sessions); we key off a ref so the handler always sees fresh state.
-  const kbRef = useRef({ spawn, closeTab, activeId });
-  kbRef.current = { spawn, closeTab, activeId: active?.id ?? null };
+  const kbRef = useRef({ spawn, closeTab, activeId, tabIds: [] as number[], setActiveId });
+  kbRef.current = {
+    spawn,
+    closeTab,
+    activeId: active?.id ?? null,
+    tabIds: orderedTabs.map((t) => t.id),
+    setActiveId,
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const k = e.key.toLowerCase();
+      // ⌘1..⌘9 → jump to that tab (in tab-bar order).
+      if (!e.shiftKey && /^[1-9]$/.test(e.key)) {
+        const id = kbRef.current.tabIds[Number(e.key) - 1];
+        if (id != null) {
+          e.preventDefault();
+          kbRef.current.setActiveId(id);
+        }
+        return;
+      }
       if (k === "t" && !e.shiftKey) {
         if (e.defaultPrevented) return; // App.tsx handles ⌘T globally
         e.preventDefault();
@@ -215,7 +230,7 @@ export function Sessions() {
       {/* Session tab bar (outer is relative so the + menu can overflow the scroll area) */}
       <div className="relative z-30 shrink-0 border-b border-border bg-panel/60">
       <div className="flex items-center gap-1 px-2 py-1 pr-20 overflow-x-auto overflow-y-hidden">
-        {orderedTabs.map((t) => (
+        {orderedTabs.map((t, i) => (
           <button
             key={t.id}
             className={`group inline-flex items-center gap-1.5 px-2 py-1 rounded-sm shrink-0 text-[11px] transition-colors ${
@@ -223,9 +238,12 @@ export function Sessions() {
                 ? "bg-panel2 text-text border border-border-strong"
                 : "text-muted hover:text-text hover:bg-panel2/60 border border-transparent"
             }`}
-            title={t.title || t.cli}
+            title={`${t.title || t.cli}  (${i < 9 ? `⌘${i + 1}` : ""})`}
             onClick={() => setActiveId(t.id)}
           >
+            {i < 9 && (
+              <span className="mono text-[9.5px] text-faint tabular-nums">{i + 1}</span>
+            )}
             <span
               className={`w-1.5 h-1.5 rounded-full ${t.running ? "bg-ok" : "bg-dim"}`}
             />

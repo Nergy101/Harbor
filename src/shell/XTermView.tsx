@@ -79,6 +79,7 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
       if (ev.type === "keydown" && ev.metaKey && !ev.shiftKey && !ev.altKey) {
         const k = ev.key.toLowerCase();
         if (k === "t" || k === "w" || k === "," || k === "k") return false;
+        if (/^[1-9]$/.test(k)) return false;
       }
       return true;
     });
