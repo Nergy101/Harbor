@@ -198,6 +198,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      with:
+        # full history + tags: the release notes step links/compares against the previous tag
+        fetch-depth: 0
 
       - name: Download all artifacts
         uses: actions/download-artifact@v8
