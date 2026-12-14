@@ -2,7 +2,7 @@
 //! Sections: Bookmarked → Folders (per-root tracker/agent config) → Agents → Board → Stats.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, GitBranch, Star, Zap, Settings2, ArrowRight, Square, X } from "lucide-react";
+import { ChevronRight, GitBranch, Star, Zap, Settings2, ArrowRight, Square } from "lucide-react";
 import { api, type ProjectInfo, type RootConfig } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
@@ -101,7 +101,6 @@ export function Home() {
     useHarbor();
   const qc = useQueryClient();
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
-  const [stackFilter, setStackFilter] = useState<string | null>(null);
   const [expandedList, setExpandedList] = useState<Record<string, boolean>>({});
 
   const { data: scan, isLoading: scanLoading, isFetching: scanFetching } = useQuery({
@@ -160,10 +159,8 @@ export function Home() {
     .filter((p): p is ProjectInfo => !!p);
 
   // Group projects by absolute root path, then match each root to its config key.
-  // A stack filter (set from the Overview → Stacks section) narrows this list.
-  const filteredProjects = stackFilter ? projects.filter((p) => p.stack === stackFilter) : projects;
   const byRoot = new Map<string, ProjectInfo[]>();
-  for (const p of filteredProjects) {
+  for (const p of projects) {
     const list = byRoot.get(p.root) ?? [];
     list.push(p);
     byRoot.set(p.root, list);
@@ -256,20 +253,7 @@ export function Home() {
           title="Folders"
           className="md:col-span-2 min-w-0"
           loading={scanLoading || cfgLoading}
-          action={
-            <span className="flex items-center gap-2">
-              {stackFilter && (
-                <button
-                  className="chip chip-accent !text-[12px] !py-0.5 !px-2 inline-flex items-center gap-1"
-                  onClick={() => setStackFilter(null)}
-                  title="Clear the stack filter"
-                >
-                  {stackFilter} · {filteredProjects.length} <X size={11} />
-                </button>
-              )}
-              <AddRootButton compact />
-            </span>
-          }
+          action={<AddRootButton compact />}
         >
           {scanLoading || cfgLoading ? (
             <ul className="space-y-2">
@@ -520,7 +504,7 @@ export function Home() {
         )}
 
         {/* Overview cards: stat tiles · Needs attention · Recent activity · Worktrees · Stacks */}
-        <HomeOverview projects={projects} onStackFilter={setStackFilter} scanLoading={scanLoading} />
+        <HomeOverview projects={projects} scanLoading={scanLoading} />
 
         {/* Quick actions — pinned commands run as shell sessions */}
         <BentoCard title="Quick actions" className="md:col-span-2" loading={scanLoading}>

@@ -28,27 +28,70 @@ function timeAgo(ts: number): string {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-const STACK_LABEL: Record<string, string> = {
-  node: "Node / TS",
-  rust: "Rust",
-  python: "Python",
-  go: "Go",
-  dotnet: ".NET",
-  ruby: "Ruby",
-  java: "Java",
-};
+const STACK_COLORS = [
+  "#22d3ee", // cyan
+  "#a78bfa", // violet
+  "#34d399", // green
+  "#fbbf24", // amber
+  "#fb7185", // rose
+  "#38bdf8", // sky
+  "#f472b6", // pink
+  "#4ade80", // lime
+  "#f97316", // orange
+  "#2dd4bf", // teal
+  "#818cf8", // indigo
+  "#e879f9", // fuchsia
+];
+
+interface StackSlice {
+  name: string;
+  n: number;
+  pct: number;
+  color: string;
+}
+
+/** Donut chart of stack counts (SVG, no deps). Shows percentage + count per slice. */
+function StackDonut({ slices, total }: { slices: StackSlice[]; total: number }) {
+  const r = 54;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  return (
+    <svg viewBox="0 0 160 160" className="w-[190px] h-[190px] shrink-0 -rotate-90" role="img" aria-label="Stack distribution">
+      <circle cx="80" cy="80" r={r} fill="none" stroke="var(--panel2)" strokeWidth="26" />
+      {slices.map((sl) => {
+        const len = (sl.pct / 100) * c;
+        const dash = `${len} ${c - len}`;
+        const el = (
+          <circle
+            key={sl.name}
+            cx="80"
+            cy="80"
+            r={r}
+            fill="none"
+            stroke={sl.color}
+            strokeWidth="26"
+            strokeDasharray={dash}
+            strokeDashoffset={-offset}
+            className="transition-all duration-500"
+          >
+            <title>{`${sl.name}: ${sl.n} (${sl.pct.toFixed(0)}%)`}</title>
+          </circle>
+        );
+        offset += len;
+        return el;
+      })}
+    </svg>
+  );
+}
 
 const btn =
   "inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-50";
 
 export function HomeOverview({
   projects,
-  onStackFilter,
   scanLoading = false,
 }: {
   projects: ProjectInfo[];
-  /** Toggle the Folders stack filter (value null = show all). */
-  onStackFilter: (stack: string | null) => void;
   scanLoading?: boolean;
 }) {
   const {
@@ -90,7 +133,7 @@ export function HomeOverview({
       .sort((a, b) => score(b) - score(a));
   }, [projects]);
 
-  // ---- Stacks breakdown ---------------------------------------------------------
+  // ---- Stacks breakdown (donut) -------------------------------------------------
   const stacks = useMemo(() => {
     const counts = new Map<string, number>();
     let unknown = 0;
@@ -98,7 +141,30 @@ export function HomeOverview({
       if (p.stack) counts.set(p.stack, (counts.get(p.stack) ?? 0) + 1);
       else unknown++;
     }
-    return { rows: [...counts.entries()].sort((a, b) => b[1] - a[1]), unknown };
+    const total = projects.length || 1;
+    const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    // Top 10 slices, everything else grouped as "Other".
+    const top = sorted.slice(0, 10);
+    const rest = sorted.slice(10);
+    const slices: StackSlice[] = top.map(([name, n], i) => ({
+      name,
+      n,
+      pct: (n / total) * 100,
+      color: STACK_COLORS[i % STACK_COLORS.length],
+    }));
+    if (rest.length > 0) {
+      const n = rest.reduce((a, [, v]) => a + v, 0);
+      slices.push({
+        name: "Other",
+        n,
+        pct: (n / total) * 100,
+        color: "#71717a",
+      });
+    }
+    if (unknown > 0) {
+      slices.push({ name: "Unknown", n: unknown, pct: (unknown / total) * 100, color: "#3f3f46" });
+    }
+    return { slices, total: projects.length, kinds: sorted.length };
   }, [projects]);
 
   const openSession = (cwd: string, cli = "zsh", args: string[] = ["-l"]) => {
@@ -457,41 +523,49 @@ export function HomeOverview({
         )}
       </BentoCard>
 
-      {/* Stacks */}
-      <BentoCard title="Stacks" className="min-w-0" loading={scanLoading}>
-        <div>
-          {stacks.rows.length === 0 ? (
-            <p className="text-dim text-[14px] py-1">No stacks detected.</p>
-          ) : (
-            <>
-              <div className="flex flex-wrap gap-2">
-                {stacks.rows.map(([stack, n]) => (
-                  <button
-                    key={stack}
-                    className="chip chip-accent !text-[13.5px] !py-1.5 !px-3"
-                    title={`Filter Folders to ${stack} projects`}
-                    onClick={() => onStackFilter(stack)}
-                  >
-                    {STACK_LABEL[stack] ?? stack}
-                    <span className="mono text-[12px] text-faint">{n}</span>
-                  </button>
-                ))}
-                {stacks.unknown > 0 && (
-                  <span className="chip !text-[13.5px] !py-1.5 !px-3" title="No stack marker detected">
-                    other <span className="mono text-[12px] text-faint">{stacks.unknown}</span>
-                  </span>
-                )}
+      {/* Stacks — donut chart only (no filtering/actions) */}
+      <BentoCard
+        title="Stacks"
+        className="min-w-0"
+        loading={scanLoading}
+        action={
+          stacks.total > 0 ? (
+            <span className="text-[12.5px] text-dim">
+              {stacks.kinds} stack{stacks.kinds === 1 ? "" : "s"} · {stacks.total} project{stacks.total === 1 ? "" : "s"}
+            </span>
+          ) : undefined
+        }
+      >
+        {scanLoading ? (
+          <div className="flex items-center gap-2 py-1">
+            <Spinner size={12} />
+            <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+          </div>
+        ) : stacks.slices.length === 0 ? (
+          <p className="text-dim text-[14px] py-1">No stacks detected.</p>
+        ) : (
+          <div className="flex items-center gap-6 flex-wrap">
+            <div className="relative">
+              <StackDonut slices={stacks.slices} total={stacks.total} />
+              {/* centre label (rotate back for upright text) */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="mono text-[22px] leading-none text-text">{stacks.total}</span>
+                <span className="text-[11px] uppercase tracking-wide text-faint mt-1">projects</span>
               </div>
-              <p className="text-[12.5px] text-dim mt-3">
-                Click a stack to filter the Folders list. Click{" "}
-                <button className="text-accent hover:underline" onClick={() => onStackFilter(null)}>
-                  show all
-                </button>{" "}
-                in Folders to reset.
-              </p>
-            </>
-          )}
-        </div>
+            </div>
+            <ul className="flex-1 min-w-[220px] grid grid-cols-1 min-[1300px]:grid-cols-2 gap-x-4 gap-y-1.5">
+              {stacks.slices.map((sl) => (
+                <li key={sl.name} className="flex items-center gap-2 text-[13.5px] min-w-0" title={`${sl.name}: ${sl.n} project${sl.n === 1 ? "" : "s"} (${sl.pct.toFixed(1)}%)`}>
+                  <span className="w-3 h-3 rounded-[3px] shrink-0" style={{ background: sl.color }} />
+                  <span className="text-text2 truncate">{sl.name}</span>
+                  <span className="ml-auto mono text-[12.5px] text-faint shrink-0 tabular-nums">
+                    {sl.n} · {sl.pct.toFixed(sl.pct < 10 ? 1 : 0)}%
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </BentoCard>
     </>
   );

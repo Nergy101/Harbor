@@ -36,29 +36,220 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Precise-ish project stack detection from the files in `dir`.
+/// Prefers the *framework* over the bare language: React / Angular / Vue /
+/// Next.js / Astro / Tauri / Deno / FastAPI / Django / … ; falls back to the
+/// language/runtime ("Node", "Rust", "Python", "Go", ".NET", …) if no known
+/// framework is found. Returns `None` for non-project directories.
 pub fn detect_stack(dir: &Path) -> Option<String> {
-    let candidates = [
-        ("package.json", "node"),
-        ("Cargo.toml", "rust"),
-        ("pyproject.toml", "python"),
-        ("go.mod", "go"),
-        ("*.csproj", "dotnet"),
-        ("Gemfile", "ruby"),
-        ("pom.xml", "java"),
-        ("build.gradle", "java"),
-    ];
-    for (file, lang) in candidates {
-        if file.contains('*') {
-            if let Ok(entries) = std::fs::read_dir(dir) {
-                for e in entries.flatten() {
-                    if e.file_name().to_string_lossy().ends_with(".csproj") {
-                        return Some(lang.to_string());
-                    }
-                }
+    // --- Deno (before node: a deno project may also have a package.json) -------
+    if dir.join("deno.json").exists() || dir.join("deno.jsonc").exists() {
+        return Some("Deno".into());
+    }
+
+    // --- package.json: JS/TS ecosystems ----------------------------------------
+    if let Ok(raw) = std::fs::read_to_string(dir.join("package.json")) {
+        if let Ok(pkg) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let has = |name: &str| -> bool {
+                ["dependencies", "devDependencies", "peerDependencies"].iter().any(|sec| {
+                    pkg.get(sec)
+                        .and_then(|d| d.as_object())
+                        .map(|o| o.contains_key(name))
+                        .unwrap_or(false)
+                })
+            };
+            let has_prefix = |prefix: &str| -> bool {
+                ["dependencies", "devDependencies"].iter().any(|sec| {
+                    pkg.get(sec)
+                        .and_then(|d| d.as_object())
+                        .map(|o| o.keys().any(|k| k.starts_with(prefix)))
+                        .unwrap_or(false)
+                })
+            };
+            let is_tauri = has_prefix("@tauri-apps/") || dir.join("src-tauri").join("Cargo.toml").exists();
+            // Frameworks, most specific first.
+            if has("next") {
+                return Some(if is_tauri { "Next.js".into() } else { "Next.js".into() });
             }
-        } else if dir.join(file).exists() {
-            return Some(lang.to_string());
+            if has("nuxt") || has("nuxt3") {
+                return Some("Nuxt".into());
+            }
+            if has("@angular/core") {
+                return Some("Angular".into());
+            }
+            if has("react") || has("react-dom") {
+                if is_tauri {
+                    return Some("Tauri".into());
+                }
+                if has("react-native") || has("expo") {
+                    return Some("React Native".into());
+                }
+                if has("react-router") || has("react-router-dom") || has("@tanstack/react-router") {
+                    return Some("React".into());
+                }
+                if has("electron") {
+                    return Some("Electron".into());
+                }
+                return Some("React".into());
+            }
+            if has("vue") || has("@vue/runtime-dom") {
+                return Some("Vue".into());
+            }
+            if has("svelte") || has_prefix("@sveltejs/") {
+                return Some("Svelte".into());
+            }
+            if has("astro") {
+                return Some("Astro".into());
+            }
+            if has_prefix("@remix-run/") || has("remix") {
+                return Some("Remix".into());
+            }
+            if has_prefix("@nestjs/") {
+                return Some("NestJS".into());
+            }
+            if has("express") {
+                return Some("Express".into());
+            }
+            if has("fastify") {
+                return Some("Fastify".into());
+            }
+            if has("@modelcontextprotocol/sdk") {
+                return Some("MCP".into());
+            }
+            if is_tauri {
+                return Some("Tauri".into());
+            }
+            if has("electron") {
+                return Some("Electron".into());
+            }
+            if has("solid-js") {
+                return Some("Solid".into());
+            }
+            if has("three") || has("@react-three/fiber") {
+                return Some("Three.js".into());
+            }
+            if has("vite") || has("@vitejs/plugin-react") || has("@vitejs/plugin-vue") {
+                return Some("Vite".into());
+            }
+            if has("bun-types") || dir.join("bun.lockb").exists() || dir.join("bun.lock").exists() {
+                return Some("Bun".into());
+            }
+            return Some("Node".into());
         }
+    }
+    // bare JS files without package.json → Node
+    if dir.join("index.js").exists() && !dir.join("Cargo.toml").exists() && !dir.join("pyproject.toml").exists() {
+        return Some("Node".into());
+    }
+
+    // --- Cargo.toml: Rust ecosystem -----------------------------------------
+    if let Ok(raw) = std::fs::read_to_string(dir.join("Cargo.toml")) {
+        let low = raw.to_lowercase();
+        // Tauri is decided by the presence of `tauri` in the manifest/deps.
+        if low.contains("tauri") && (dir.join("src-tauri").exists() || low.contains("tauri =") || low.contains("tauri-build") || low.contains("tauri-plugin")) {
+            return Some("Tauri".into());
+        }
+        if low.contains("axum") {
+            return Some("Axum".into());
+        }
+        if low.contains("actix-web") {
+            return Some("Actix".into());
+        }
+        if low.contains("rocket =") || low.contains("rocket") {
+            return Some("Rocket".into());
+        }
+        if low.contains("warp =") {
+            return Some("Warp".into());
+        }
+        if low.contains("bevy") {
+            return Some("Bevy".into());
+        }
+        if low.contains("tokio") && !low.contains("tauri") {
+            return Some("Rust".into());
+        }
+        return Some("Rust".into());
+    }
+
+    // --- Python ----------------------------------------------------------------
+    let py_manifest = dir.join("pyproject.toml").exists()
+        || dir.join("requirements.txt").exists()
+        || dir.join("setup.py").exists();
+    if py_manifest {
+        let mut text = String::new();
+        for f in ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile"] {
+            if let Ok(t) = std::fs::read_to_string(dir.join(f)) {
+                text.push_str(&t.to_lowercase());
+                text.push('\n');
+            }
+        }
+        for (needle, label) in [
+            ("fastapi", "FastAPI"),
+            ("django", "Django"),
+            ("flask", "Flask"),
+            ("streamlit", "Streamlit"),
+            ("gradio", "Gradio"),
+            ("pytorch", "PyTorch"),
+            ("torch", "PyTorch"),
+            ("tensorflow", "TensorFlow"),
+            ("pandas", "Python"),
+            ("jupyter", "Jupyter"),
+        ] {
+            if text.contains(needle) {
+                return Some(label.into());
+            }
+        }
+        return Some("Python".into());
+    }
+
+    // --- Go / .NET / Ruby / Java / others ---------------------------------------
+    if dir.join("go.mod").exists() {
+        let raw = std::fs::read_to_string(dir.join("go.mod")).unwrap_or_default().to_lowercase();
+        if raw.contains("gin-gonic/gin") {
+            return Some("Gin".into());
+        }
+        if raw.contains("labstack/echo") {
+            return Some("Echo".into());
+        }
+        return Some("Go".into());
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        if entries.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".csproj")) {
+            return Some(".NET".into());
+        }
+    }
+    if dir.join("Gemfile").exists() {
+        let raw = std::fs::read_to_string(dir.join("Gemfile")).unwrap_or_default().to_lowercase();
+        if raw.contains("rails") {
+            return Some("Rails".into());
+        }
+        return Some("Ruby".into());
+    }
+    if dir.join("mix.exs").exists() {
+        let raw = std::fs::read_to_string(dir.join("mix.exs")).unwrap_or_default().to_lowercase();
+        if raw.contains("phoenix") {
+            return Some("Phoenix".into());
+        }
+        return Some("Elixir".into());
+    }
+    if dir.join("pom.xml").exists() || dir.join("build.gradle").exists() || dir.join("build.gradle.kts").exists() {
+        return Some("Java".into());
+    }
+    if dir.join("Package.swift").exists() {
+        return Some("Swift".into());
+    }
+    if dir.join("composer.json").exists() {
+        let raw = std::fs::read_to_string(dir.join("composer.json")).unwrap_or_default().to_lowercase();
+        if raw.contains("laravel/framework") {
+            return Some("Laravel".into());
+        }
+        return Some("PHP".into());
+    }
+    if dir.join("CMakeLists.txt").exists() {
+        return Some("C/C++".into());
+    }
+    // Shell-only / Docker-only: not worth a stack label.
+    if dir.join("docker-compose.yml").exists() || dir.join("Dockerfile").exists() {
+        return Some("Docker".into());
     }
     None
 }
