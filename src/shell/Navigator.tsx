@@ -180,17 +180,6 @@ export function Navigator() {
   return (
     <div className="h-full flex flex-col min-h-0 text-[14px]" data-nav-collapsed={navCollapsed ? "1" : "0"}>
       <CurrentCard onToggle={() => setNavCollapsed(!navCollapsed)} />
-      {navCollapsed ? (
-        <div className="px-2 py-2 text-[12px] text-dim">
-          <button
-            className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-sm border border-border text-muted hover:text-accent hover:border-accent/40 transition-colors"
-            onClick={() => setNavCollapsed(false)}
-            title="Show folders and projects"
-          >
-            <Folder size={12} /> Folders…
-          </button>
-        </div>
-      ) : (
         <div className="flex-1 min-h-0 overflow-y-auto p-2">
           {Object.entries(byRoot).map(([root, projs]) => (
             <div key={root} className="mb-1">
@@ -201,12 +190,24 @@ export function Navigator() {
               >
                 <button
                   className="shrink-0 px-1 py-2 text-faint hover:text-text transition-colors"
-                  title={expanded[root] ?? true ? "Collapse folder" : "Expand folder"}
-                  onClick={() => setExpanded((e) => ({ ...e, [root]: !(e[root] ?? true) }))}
+                  title={
+                    navCollapsed
+                      ? "Show folders and projects"
+                      : expanded[root] ?? true
+                        ? "Collapse folder"
+                        : "Expand folder"
+                  }
+                  onClick={() => {
+                    if (navCollapsed) {
+                      setNavCollapsed(false);
+                      return;
+                    }
+                    setExpanded((e) => ({ ...e, [root]: !(e[root] ?? true) }));
+                  }}
                 >
                   <ChevronRight
                     size={14}
-                    className={`transition-transform ${expanded[root] ?? true ? "rotate-90" : ""}`}
+                    className={`transition-transform ${!navCollapsed && (expanded[root] ?? true) ? "rotate-90" : ""}`}
                   />
                 </button>
                 <button
@@ -218,7 +219,8 @@ export function Navigator() {
                   <span className="mono text-[13.5px] truncate">{shortPath(root)}</span>
                 </button>
               </div>
-              {(expanded[root] ?? true) &&
+              {!navCollapsed &&
+                (expanded[root] ?? true) &&
                 projs.map((p) => (
                   <div key={p.path}>
                     <button
@@ -252,7 +254,6 @@ export function Navigator() {
             </div>
           )}
         </div>
-      )}
     </div>
   );
 }
