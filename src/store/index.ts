@@ -60,6 +60,12 @@ interface HarborState {
   mode: Mode;
   setMode: (m: Mode) => void;
 
+  /** Focus view's left pane (Navigator) collapsed to just the "Current" card.
+   *  Auto-collapses whenever you open a project / root / session in Focus; the
+   *  user can expand it with the toggle to pick something else. */
+  navCollapsed: boolean;
+  setNavCollapsed: (collapsed: boolean) => void;
+
   projects: ProjectInfo[];
   setProjects: (p: ProjectInfo[]) => void;
 
@@ -131,7 +137,10 @@ export const useHarbor = create<HarborState>((set, get) => ({
   },
 
   mode: "home",
-  setMode: (mode) => set({ mode }),
+  setMode: (mode) => set((st) => ({ mode, navCollapsed: mode === "focus" ? true : st.navCollapsed })),
+
+  navCollapsed: true,
+  setNavCollapsed: (navCollapsed) => set({ navCollapsed }),
 
   projects: [],
   setProjects: (projects) => set({ projects }),
@@ -141,6 +150,7 @@ export const useHarbor = create<HarborState>((set, get) => ({
     set((st) => ({
       selectedProject,
       selectedRoot: null,
+      navCollapsed: selectedProject ? true : st.navCollapsed,
       mode: selectedProject || st.selectedRoot ? "focus" : "home",
       // Switching to a different project drops the remembered focus session
       // (it belonged to the old project). Same-tick callers that set a new
@@ -158,6 +168,7 @@ export const useHarbor = create<HarborState>((set, get) => ({
       return {
         selectedRoot,
         selectedProject: null,
+        navCollapsed: selectedRoot ? true : st.navCollapsed,
         mode: selectedRoot ? "focus" : st.selectedProject ? "focus" : "home",
         focusSessionId: same ? st.focusSessionId : null,
       };
@@ -188,7 +199,8 @@ export const useHarbor = create<HarborState>((set, get) => ({
     }),
 
   focusSessionId: null,
-  setFocusSessionId: (focusSessionId) => set({ focusSessionId }),
+  setFocusSessionId: (focusSessionId) =>
+    set((st) => ({ focusSessionId, navCollapsed: focusSessionId != null ? true : st.navCollapsed })),
 
   toasts: [],
   pushToast: (text, kind = "info") =>

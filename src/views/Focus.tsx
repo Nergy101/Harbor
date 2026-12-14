@@ -36,8 +36,13 @@ function CenterPane() {
 }
 
 export function Focus() {
+  const { navCollapsed } = useHarbor();
+  // Collapsed: slim left rail just for the "Current" card; expanded: full tree.
+  const gridCls = navCollapsed
+    ? "min-[560px]:grid-cols-[clamp(150px,11vw,185px)_minmax(0,1fr)] min-[900px]:grid-cols-[clamp(150px,11vw,185px)_minmax(0,1fr)_clamp(170px,18vw,300px)]"
+    : "min-[560px]:grid-cols-[clamp(140px,18vw,230px)_minmax(0,1fr)] min-[900px]:grid-cols-[clamp(140px,15vw,230px)_minmax(0,1fr)_clamp(170px,18vw,300px)]";
   return (
-    <div className="h-full grid min-w-0 min-h-0 grid-cols-1 min-[560px]:grid-cols-[clamp(140px,18vw,230px)_minmax(0,1fr)] min-[900px]:grid-cols-[clamp(140px,15vw,230px)_minmax(0,1fr)_clamp(170px,18vw,300px)]">
+    <div className={`h-full grid min-w-0 min-h-0 grid-cols-1 ${gridCls}`}>
       <div className="border-r border-border bg-panel/40 h-full overflow-hidden min-w-0 hidden min-[560px]:block">
         <Navigator />
       </div>
