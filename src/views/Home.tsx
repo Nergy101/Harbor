@@ -22,6 +22,29 @@ import {
 const TRACKERS = ["linear", "azure-devops", "github"];
 const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
 
+/** Number of grid columns used by the Agents card at the current width. */
+function useAgentCols(): number {
+  const calc = () =>
+    typeof window === "undefined"
+      ? 4
+      : window.innerWidth < 700
+        ? 1
+        : window.innerWidth < 1050
+          ? 2
+          : window.innerWidth < 1500
+            ? 3
+            : 4;
+  const [cols, setCols] = useState(calc);
+  useEffect(() => {
+    const onResize = () => setCols(calc());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return cols;
+}
+
+const AGENTS_PER_COL = 5;
+
 const selectCls =
   "bg-panel2 border border-border rounded-sm text-[13px] text-muted px-2 py-1 hover:border-border-strong outline-none";
 
@@ -103,6 +126,8 @@ export function Home() {
   const qc = useQueryClient();
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [expandedList, setExpandedList] = useState<Record<string, boolean>>({});
+  const [agentsExpanded, setAgentsExpanded] = useState(false);
+  const agentCols = useAgentCols();
 
   const { data: scan, isLoading: scanLoading, isFetching: scanFetching } = useQuery({
     queryKey: ["scan"],
@@ -425,59 +450,85 @@ export function Home() {
               )}
             </p>
           ) : (
-            <ul className="space-y-1">
-              {(sessions ?? []).filter(isRunningAgent).map((s) => {
-                // A session can live in a project dir or one of its worktrees;
-                // the most specific (longest) project path owns it.
-                const allPaths = projects.map((p) => p.path);
-                const project =
-                  projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
-                return (
-                  <li key={s.id} className="flex items-center gap-2 text-[14px] text-muted group py-1">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        s.status === "running" ? "bg-ok" : "bg-dim"
-                      }`}
-                    />
-                    <AgentLogo agent={s.cli} size={16} className="shrink-0" />
-                    <span className="mono text-[13.5px] shrink-0">{s.cli}</span>
-                    <span className="text-faint truncate min-w-0">
-                      {project?.name ?? s.cwd}
-                    </span>
-                    <span className="ml-auto flex items-center gap-1 shrink-0">
-                      {project && (
-                        <button
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-border text-[13px] text-muted hover:text-accent hover:border-accent/40 hover:bg-panel2 transition-colors"
-                          title="Go into this session's transcript"
-                          onClick={() => {
-                            selectProject(project);
-                            setFocusSessionId(s.id);
-                            setFocusTab("sessions");
-                            setMode("focus");
-                          }}
+            (() => {
+              // Smaller compact rows laid out in columns via CSS multi-column:
+              // up to 5 rows per column; "Load more" reveals the rest.
+              const running = (sessions ?? []).filter(isRunningAgent);
+              const allPaths = projects.map((p) => p.path);
+              const capacity = agentCols * AGENTS_PER_COL;
+              const shown = agentsExpanded ? running : running.slice(0, capacity);
+              return (
+                <>
+                  <ul className="columns-1 min-[700px]:columns-2 min-[1050px]:columns-3 min-[1500px]:columns-4 gap-2">
+                    {shown.map((s) => {
+                      const project =
+                        projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
+                      return (
+                        <li
+                          key={s.id}
+                          className="break-inside-avoid flex items-center gap-1.5 text-[13px] text-muted group py-0.5 min-w-0"
                         >
-                          <ArrowRight size={13} />
-                          Go into
-                        </button>
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              s.status === "running" ? "bg-ok" : "bg-dim"
+                            }`}
+                          />
+                          <AgentLogo agent={s.cli} size={14} className="shrink-0" />
+                          <span className="mono text-[12.5px] shrink-0">{s.cli}</span>
+                          <span className="text-faint truncate min-w-0">
+                            {project?.name ?? s.cwd}
+                          </span>
+                          <span className="ml-auto flex items-center gap-1 shrink-0">
+                            {project && (
+                              <button
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-muted hover:text-accent hover:border-accent/40 hover:bg-panel2 transition-colors"
+                                title="Go into this session's transcript"
+                                onClick={() => {
+                                  selectProject(project);
+                                  setFocusSessionId(s.id);
+                                  setFocusTab("sessions");
+                                  setMode("focus");
+                                }}
+                              >
+                                <ArrowRight size={12} />
+                                Go into
+                              </button>
+                            )}
+                            {s.status === "running" && (
+                              <button
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-faint hover:text-danger hover:border-danger/40 hover:bg-panel2 transition-colors"
+                                title="Stop this session"
+                                onClick={() => {
+                                  api.killSession(s.id).catch(() => {});
+                                  qc.invalidateQueries({ queryKey: ["sessions"] });
+                                }}
+                              >
+                                <Square size={11} />
+                                Stop
+                              </button>
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {running.length > capacity && (
+                    <button
+                      className="mt-2.5 inline-flex items-center gap-1.5 text-[13px] text-accent hover:underline"
+                      onClick={() => setAgentsExpanded((v) => !v)}
+                    >
+                      {agentsExpanded ? (
+                        <>Show less</>
+                      ) : (
+                        <>
+                          Load more <span className="text-faint">({running.length - capacity} more)</span>
+                        </>
                       )}
-                      {s.status === "running" && (
-                        <button
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-border text-[13px] text-faint hover:text-danger hover:border-danger/40 hover:bg-panel2 transition-colors"
-                          title="Stop this session"
-                          onClick={() => {
-                            api.killSession(s.id).catch(() => {});
-                            qc.invalidateQueries({ queryKey: ["sessions"] });
-                          }}
-                        >
-                          <Square size={12} />
-                          Stop
-                        </button>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+                    </button>
+                  )}
+                </>
+              );
+            })()
           )}
         </BentoCard>
 
