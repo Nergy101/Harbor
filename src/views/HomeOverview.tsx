@@ -463,21 +463,30 @@ export function HomeOverview({
                   <span className="mono text-[13px] text-text2 shrink-0">{h.cli}</span>
                   <span className="text-[14px] text-muted truncate min-w-0">{owner?.name ?? h.cwd}</span>
                   {h.goal && <span className="text-[12.5px] text-faint truncate min-w-0">— {h.goal}</span>}
-                  <span className="ml-auto text-[12px] text-dim shrink-0">{timeAgo(h.started_at)}</span>
+                  <span className="ml-auto text-[12px] text-dim shrink-0 tabular-nums text-right w-[52px]">{timeAgo(h.started_at)}</span>
                   <span className="flex items-center gap-1 shrink-0">
-                    {isAgentCli(h.cli) && (
-                      <button className={btn} title={`Reopen: ${h.cli} --continue`} onClick={() => resume(h.cli, h.cwd, false)}>
+                    {/* Fixed-width action slots so rows align regardless of agent capabilities */}
+                    {isAgentCli(h.cli) ? (
+                      <button
+                        className={`${btn} w-[74px] justify-center`}
+                        title={`Reopen: ${h.cli} --continue`}
+                        onClick={() => resume(h.cli, h.cwd, false)}
+                      >
                         <RotateCcw size={12} /> Reopen
                       </button>
+                    ) : (
+                      <span className="w-[74px] inline-flex justify-center text-[11px] text-dim">shell</span>
                     )}
-                    {h.cli.includes("claude") && (
+                    {h.cli.includes("claude") ? (
                       <button
-                        className={btn}
+                        className={`${btn} w-[26px] justify-center`}
                         title="Fork: claude --continue --fork-session"
                         onClick={() => resume(h.cli, h.cwd, true)}
                       >
                         <Split size={12} />
                       </button>
+                    ) : (
+                      <span className="w-[26px] inline-block" aria-hidden="true" />
                     )}
                   </span>
                 </li>
