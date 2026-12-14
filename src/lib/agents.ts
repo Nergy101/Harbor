@@ -1,7 +1,35 @@
 //! Helpers for resolving the per-folder agent/tracker configuration from an
 //! absolute root directory (the `root` field on `ProjectInfo`, e.g.
 //! `/Users/chris/repos` ↔ config key `~/repos`).
-import type { HarborConfig, RootConfig } from "@/lib/tauri";
+import type { AgentSession, HarborConfig, RootConfig } from "@/lib/tauri";
+
+/** AI agent CLIs — sessions running one of these count as "agents";
+ * everything else (zsh, bash, …) is a plain terminal session. */
+export const AGENT_CLIS = ["claude", "vibe", "codex", "gemini", "opencode"] as const;
+
+/** Is this session running an AI agent CLI (as opposed to a plain shell)? */
+export function isAgentCli(cli: string | null | undefined): boolean {
+  if (!cli) return false;
+  const base = cli.split("/").pop()?.toLowerCase() ?? "";
+  // Strip version suffixes (e.g. "claude-2") when matching.
+  return AGENT_CLIS.some((a) => base === a || base.startsWith(`${a}-`));
+}
+
+/** True when the session is running an agent AND still alive. */
+export function isRunningAgent(s: Pick<AgentSession, "cli" | "status">): boolean {
+  return s.status === "running" && isAgentCli(s.cli);
+}
+
+/** Split sessions into running agents and plain shell sessions. */
+export function partitionSessions<T extends Pick<AgentSession, "cli" | "status">>(
+  sessions: T[] | undefined,
+): { agents: T[]; sessions: T[] } {
+  const list = sessions ?? [];
+  return {
+    agents: list.filter(isRunningAgent),
+    sessions: list,
+  };
+}
 
 /** Expand a config root key (`~/repos` → `/Users/chris/repos`). */
 export function expandRootKey(key: string): string | null {

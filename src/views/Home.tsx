@@ -8,7 +8,7 @@ import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { agentForProject, agentForRoot } from "@/lib/agents";
+import { agentForProject, agentForRoot, isAgentCli, isRunningAgent } from "@/lib/agents";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
 const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
@@ -384,7 +384,16 @@ export function Home() {
           </p>
         </BentoCard>
 
-        <BentoCard title="Agents" loading={sessionsLoading || sessionsFetching}>
+        <BentoCard
+          title="Agents"
+          loading={sessionsLoading || sessionsFetching}
+          action={
+            <span className="text-[10.5px] text-dim">
+              {(sessions ?? []).filter((s) => isAgentCli(s.cli)).length} agent · {(sessions ?? []).length} session
+              {(sessions ?? []).length === 1 ? "" : "s"}
+            </span>
+          }
+        >
           {sessionsLoading ? (
             <ul className="space-y-1.5">
               {Array.from({ length: 2 }).map((_, i) => (
@@ -394,11 +403,20 @@ export function Home() {
                 </li>
               ))}
             </ul>
-          ) : (sessions ?? []).length === 0 ? (
-            <p className="text-dim text-[12px]">No running agents.</p>
+          ) : (sessions ?? []).filter(isRunningAgent).length === 0 ? (
+            <p className="text-dim text-[12px]">
+              No agents running.
+              {(sessions ?? []).length > 0 && (
+                <span className="text-faint">
+                  {" "}
+                  ({(sessions ?? []).length} shell session{(sessions ?? []).length === 1 ? "" : "s"}{" "}
+                  running — see Sessions tab)
+                </span>
+              )}
+            </p>
           ) : (
             <ul className="space-y-1">
-              {(sessions ?? []).map((s) => {
+              {(sessions ?? []).filter(isRunningAgent).map((s) => {
                 // A session can live in a project dir or one of its worktrees.
                 const project =
                   projects.find((p) => p.path === s.cwd) ??
@@ -485,6 +503,12 @@ export function Home() {
             </div>
             <div>
               <div className="mono text-lg text-text">{(sessions ?? []).length}</div>
+              <div className="text-faint text-[10.5px] uppercase">sessions</div>
+            </div>
+            <div>
+              <div className="mono text-lg text-text">
+                {(sessions ?? []).filter(isRunningAgent).length}
+              </div>
               <div className="text-faint text-[10.5px] uppercase">agents</div>
             </div>
             <div>

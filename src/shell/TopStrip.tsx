@@ -3,6 +3,7 @@ import { Anchor, Command, Settings } from "lucide-react";
 import { useHarbor } from "@/store";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/tauri";
+import { isRunningAgent } from "@/lib/agents";
 
 export function TopStrip() {
   const { setMode, mode, setPaletteOpen, setSettingsOpen } = useHarbor();
@@ -17,7 +18,8 @@ export function TopStrip() {
     refetchInterval: 5000,
   });
 
-  const running = (sessions ?? []).filter((s) => s.status === "running").length;
+  const runningSessions = (sessions ?? []).filter((s) => s.status === "running").length;
+  const runningAgents = (sessions ?? []).filter(isRunningAgent).length;
   const blocked = (boards ?? []).reduce(
     (acc, b) => acc + b.cards.filter((c) => c.column === "blocked").length,
     0,
@@ -45,9 +47,10 @@ export function TopStrip() {
 
       {/* Swarm strip */}
       <div className="hidden min-[560px]:flex items-center gap-1.5 ml-3 min-w-0 overflow-hidden">
-        <span className="chip">
+        <span className="chip" title="Running AI agents / all running terminal sessions">
           <span className="w-1.5 h-1.5 rounded-full bg-ok inline-block" />
-          {running} agents
+          {runningAgents} agent{runningAgents === 1 ? "" : "s"} · {runningSessions} session
+          {runningSessions === 1 ? "" : "s"}
         </span>
         {blocked > 0 && (
           <span className="chip">
