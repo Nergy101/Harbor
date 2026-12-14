@@ -557,8 +557,13 @@ export function Home() {
                       const project =
                         projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
                       // A session outside any project (e.g. root-level worktree cleanup)
-                      // belongs to its folder root; select that root in the sidebar.
-                      const rootOf = project?.root ?? s.cwd.replace(/\/[^/]+$/, "");
+                      // belongs to the configured folder root it lives in; select that root
+                      // in the sidebar (match cwd against known roots, never by stripping a
+                      // path segment — that pointed at ~/code's parent).
+                      const rootOf =
+                        project?.root ??
+                        projects.find((p) => s.cwd === p.root || s.cwd.startsWith(`${p.root}/`))?.root ??
+                        s.cwd;
                       const goInto = () => {
                         if (project) selectProject(project);
                         else selectRoot(rootOf);
