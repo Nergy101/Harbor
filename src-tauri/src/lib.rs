@@ -184,6 +184,14 @@ async fn spawn_agent(
             .find(|a| !a.starts_with('-'))
             .map(|a| summarize_goal(a))
     });
+    // Per-agent default mode (e.g. vibe → --approval-policy smart-approve).
+    let cfg = config::load_config().unwrap_or_default();
+    let mut args = {
+        let mut v = agent_mode_args(&cfg, &cli, &args);
+        v.extend(args);
+        v
+    };
+    let _ = &mut args;
     record_history(&state.db, &cli, &cwd, goal.as_deref());
     state
         .procs
@@ -274,6 +282,22 @@ async fn session_history(state: State<'_, AppState>, cwd: String) -> Result<Vec<
     Ok(list)
 }
 
+/// Mode/permission flags for `cli` from `config.agent_modes`, unless the
+/// caller already passed the same mode flag (explicit override wins).
+fn agent_mode_args(cfg: &config::HarborConfig, cli: &str, args: &[String]) -> Vec<String> {
+    let Some(mode) = config::mode_for_agent(cfg, cli) else {
+        return Vec::new();
+    };
+    let flags = config::agent_mode_args(cli, Some(mode.as_str()));
+    // If the caller's own args already specify a policy/mode, don't add ours.
+    let dup = flags.iter().any(|f| f.starts_with("--") && args.iter().any(|a| a == f || a.starts_with(&format!("{f}="))));
+    if dup {
+        Vec::new()
+    } else {
+        flags
+    }
+}
+
 /// Resume (or fork) the most recent agent conversation in `cwd`.
 /// Reopen uses `<cli> --continue`; fork adds `--fork-session` (claude only —
 /// vibe falls back to a plain continue).
@@ -289,10 +313,17 @@ async fn resume_session(
     if !path.is_dir() {
         return Err(format!("not a directory: {cwd}"));
     }
+    let cfg = config::load_config().unwrap_or_default();
     let mut args: Vec<String> = vec!["--continue".into()];
     if fork && cli.contains("claude") {
         args.push("--fork-session".into());
     }
+    // Per-agent default mode applies to resumed sessions too.
+    let mut args = {
+        let mut v = agent_mode_args(&cfg, &cli, &args);
+        v.extend(args);
+        v
+    };
     let goal = Some(if fork { format!("fork of last {cli}") } else { format!("resumed {cli}") });
     record_history(&state.db, &cli, &cwd, goal.as_deref());
     state
@@ -583,6 +614,15 @@ async fn agent_task(
         .map(|a| a.split_whitespace().map(|s| s.to_string()).collect())
         .unwrap_or_default();
     let mut args: Vec<String> = extra;
+    // Per-agent default mode unless the folder's extra args override it.
+    {
+        let mode_flags = agent_mode_args(&cfg, &agent, &args);
+        if !mode_flags.is_empty() {
+            let mut v = mode_flags;
+            v.extend(args);
+            args = v;
+        }
+    }
     // Take the prompt from stdin? No: interactive agent CLIs accept it as a positional arg.
     args.push(prompt.clone());
     let goal = Some(match kind.as_str() {
@@ -649,6 +689,14 @@ async fn plan_work(
         .map(|a| a.split_whitespace().map(|s| s.to_string()).collect())
         .unwrap_or_default();
     let mut args: Vec<String> = extra;
+    {
+        let mode_flags = agent_mode_args(&cfg, &agent, &args);
+        if !mode_flags.is_empty() {
+            let mut v = mode_flags;
+            v.extend(args);
+            args = v;
+        }
+    }
     args.push(full_prompt.clone());
     let goal = Some(summarize_goal(&prompt));
     record_history(&state.db, &agent, &repo_path, goal.as_deref());
@@ -696,6 +744,48 @@ async fn list_boards() -> Result<Vec<adapters::SwrmBoard>, String> {
 }
 
 /// Toggle an optional integration in config.toml (`integrations.<name>`).
+#[derive(serde::Serialize)]
+struct AgentModeOption {
+    value: String,
+    label: String,
+}
+
+#[derive(serde::Serialize)]
+struct AgentModesInfo {
+    agent: String,
+    choices: Vec<AgentModeOption>,
+}
+
+/// Mode choices per coding agent (for the Settings UI), ordered with the
+/// agent's own default first.
+#[tauri::command]
+async fn agent_mode_choices() -> Result<Vec<AgentModesInfo>, String> {
+    Ok(config::agent_mode_choices()
+        .into_iter()
+        .map(|(agent, choices)| AgentModesInfo {
+            agent: agent.to_string(),
+            choices: choices
+                .into_iter()
+                .map(|(value, label)| AgentModeOption {
+                    value: value.to_string(),
+                    label: label.to_string(),
+                })
+                .collect(),
+        })
+        .collect())
+}
+
+/// Set the default mode for a coding agent (`None`/"" → its own default).
+#[tauri::command]
+async fn set_agent_mode(agent: String, mode: Option<String>) -> Result<(), String> {
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    // `None`/"" → keep the key with an empty value, meaning "the agent's own
+    // default" (no mode flag). (A missing key would fall back to built-ins.)
+    let v = mode.map(|m| m.trim().to_string()).unwrap_or_default();
+    cfg.agent_modes.insert(agent, v);
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn set_integration(name: String, enabled: bool) -> Result<(), String> {
     let mut cfg = config::load_config().map_err(|e| e.to_string())?;
@@ -1096,6 +1186,8 @@ fn set_dock_icon() {
             begin_work_plan,
             plan_work,
             agent_task,
+            agent_mode_choices,
+            set_agent_mode,
             get_bookmarks,
             set_bookmarks,
             repo_diff,

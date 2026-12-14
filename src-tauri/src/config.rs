@@ -14,6 +14,11 @@ pub struct HarborConfig {
     /// Tracker credentials (optional — GitHub/ADO use the gh/az CLIs).
     #[serde(default)]
     pub trackers: Trackers,
+    /// Default CLI mode / permission policy per coding agent, e.g.
+    /// `vibe = "smart-approve"`, `claude = "acceptEdits"`. Applied to every
+    /// session Harbor starts for that agent (spawn, resume, plan, agent tasks).
+    #[serde(default)]
+    pub agent_modes: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -76,7 +81,15 @@ pub fn load_config() -> Result<HarborConfig> {
         return Ok(cfg);
     }
     match load_config_from(&path) {
-        Ok(cfg) => Ok(cfg),
+        Ok(mut cfg) => {
+            // Migration: older configs predate `agent_modes` — materialize the
+            // built-in defaults (vibe → smart-approve) so they take effect.
+            if cfg.agent_modes.is_empty() {
+                cfg.agent_modes = default_agent_modes();
+                let _ = save_config(&cfg);
+            }
+            Ok(cfg)
+        }
         Err(e) => {
             eprintln!("[harbor] config parse error, using defaults: {e}");
             std::fs::write(
@@ -134,6 +147,100 @@ pub fn default_config() -> HarborConfig {
         roots,
         integrations: Integrations::default(),
         trackers: Trackers::default(),
+        agent_modes: default_agent_modes(),
+    }
+}
+
+/// Built-in default modes per agent. Vibe defaults to smart-approve: safe tool
+/// calls run automatically, risky ones still prompt.
+pub fn default_agent_modes() -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    m.insert("vibe".to_string(), "smart-approve".to_string());
+    m
+}
+
+/// Modes offered per coding agent in Settings (value = what is stored in
+/// `agent_modes`, displayed as the first item is the agent's own default).
+/// `("", "default")` means "pass no flag — leave the agent's own default".
+pub fn agent_mode_choices() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+    vec![
+        (
+            "claude",
+            vec![
+                ("", "default"),
+                ("acceptEdits", "accept edits"),
+                ("plan", "plan only"),
+                ("auto", "auto"),
+                ("bypassPermissions", "bypass permissions"),
+                ("dontAsk", "don't ask"),
+                ("manual", "manual"),
+            ],
+        ),
+        (
+            "vibe",
+            vec![
+                ("", "default (accept edits)"),
+                ("ask", "ask"),
+                ("accept-edits", "accept edits"),
+                ("smart-approve", "smart approve"),
+                ("auto-approve", "auto approve (yolo)"),
+            ],
+        ),
+        (
+            "codex",
+            vec![
+                ("", "default"),
+                ("on-request", "on request"),
+                ("never", "never ask"),
+                ("full-auto", "full auto"),
+                ("bypass", "bypass approvals + sandbox"),
+            ],
+        ),
+        (
+            "gemini",
+            vec![
+                ("", "default"),
+                ("auto_edit", "auto edit"),
+                ("yolo", "yolo"),
+                ("plan", "plan"),
+            ],
+        ),
+        ("opencode", vec![("", "default"), ("auto", "auto approve")]),
+    ]
+}
+
+/// Configured mode for an agent: `Some("")` means the agent's own default (no
+/// flag); a missing key falls back to the built-in default modes.
+pub fn mode_for_agent(cfg: &HarborConfig, cli: &str) -> Option<String> {
+    let base = cli.rsplit('/').next().unwrap_or(cli).to_lowercase();
+    match cfg.agent_modes.get(&base).or_else(|| cfg.agent_modes.get(cli)) {
+        Some(m) => Some(m.clone()),
+        None => default_agent_modes().get(&base).cloned(),
+    }
+}
+
+/// CLI arguments implementing the configured mode for an agent (empty when
+/// the agent has no configured mode or it is the agent's own default).
+pub fn agent_mode_args(cli: &str, mode: Option<&str>) -> Vec<String> {
+    let Some(mode) = mode.map(str::trim).filter(|m| !m.is_empty()) else {
+        return Vec::new();
+    };
+    let base = cli.rsplit('/').next().unwrap_or(cli).to_lowercase();
+    let flag = |args: &[&str]| args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    match base.as_str() {
+        "vibe" => flag(&["--approval-policy", mode]),
+        "claude" => flag(&["--permission-mode", mode]),
+        "codex" => match mode {
+            "full-auto" => flag(&["--full-auto"]),
+            "bypass" => flag(&["--dangerously-bypass-approvals-and-sandbox"]),
+            other => flag(&["--ask-for-approval", other]),
+        },
+        "gemini" => flag(&["--approval-mode", mode]),
+        "opencode" => match mode {
+            "auto" => flag(&["--auto"]),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
     }
 }
 
@@ -164,4 +271,29 @@ pub fn save_config_text(text: &str) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     std::fs::write(config_path()?, text)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    #[test]
+    fn vibe_smart_approve_default() {
+        let cfg = default_config();
+        assert_eq!(cfg.agent_modes.get("vibe").map(String::as_str), Some("smart-approve"));
+        assert_eq!(
+            agent_mode_args("vibe", Some("smart-approve")),
+            vec!["--approval-policy".to_string(), "smart-approve".to_string()]
+        );
+    }
+
+    #[test]
+    fn claude_permission_mode_and_default() {
+        assert_eq!(
+            agent_mode_args("claude", Some("acceptEdits")),
+            vec!["--permission-mode".to_string(), "acceptEdits".to_string()]
+        );
+        assert!(agent_mode_args("claude", None).is_empty());
+        assert!(agent_mode_args("zsh", Some("smart-approve")).is_empty());
+    }
 }

@@ -160,6 +160,17 @@ export interface HarborConfig {
   roots: Record<string, RootConfig>;
   integrations: Integrations;
   trackers: TrackersConfig;
+  /** Default CLI mode / permission policy per coding agent (e.g. vibe → smart-approve). */
+  agent_modes?: Record<string, string>;
+}
+
+export interface AgentModeOption {
+  value: string;
+  label: string;
+}
+export interface AgentModesInfo {
+  agent: string;
+  choices: AgentModeOption[];
 }
 
 export interface PlanWorkResult {
@@ -216,6 +227,9 @@ export const api = {
   getConfigText: () => invoke<string>("get_config_text"),
   saveConfigText: (text: string) => invoke<void>("save_config_text", { text }),
   getConfig: () => invoke<HarborConfig>("get_config"),
+  agentModeChoices: () => invoke<AgentModesInfo[]>("agent_mode_choices"),
+  setAgentMode: (agent: string, mode: string | null) =>
+    invoke<void>("set_agent_mode", { agent, mode }),
   setRoot: (path: string, tracker: string | null, agent: string | null, args?: string | null) =>
     invoke<void>("set_root", { path, tracker, agent, args: args ?? null }),
   removeRoot: (path: string) => invoke<void>("remove_root", { path }),
