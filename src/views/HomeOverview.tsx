@@ -1,0 +1,421 @@
+//! Home → Overview: a large statistics + action card.
+//! Tabs: Needs attention · Recent activity · Worktrees · Stacks.
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ExternalLink,
+  GitBranch,
+  GitCompare,
+  History as HistoryIcon,
+  RotateCcw,
+  Split,
+  TerminalSquare,
+} from "lucide-react";
+import { api, type ProjectInfo } from "@/lib/tauri";
+import { useHarbor } from "@/store";
+import { AgentLogo } from "@/shell/AgentLogo";
+import { isAgentCli } from "@/lib/agents";
+import { Spinner } from "@/shell/BentoCard";
+
+type Section = "attention" | "activity" | "worktrees" | "stacks";
+
+function timeAgo(ts: number): string {
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+const STACK_LABEL: Record<string, string> = {
+  node: "Node / TS",
+  rust: "Rust",
+  python: "Python",
+  go: "Go",
+  dotnet: ".NET",
+  ruby: "Ruby",
+  java: "Java",
+};
+
+export function HomeOverview({
+  projects,
+  onStackFilter,
+}: {
+  projects: ProjectInfo[];
+  /** Toggle the Folders stack filter (value null = show all). */
+  onStackFilter: (stack: string | null) => void;
+}) {
+  const { selectProject, setFocusTab, setFocusSessionId, setMode, pushToast, setSettingsOpen } =
+    useHarbor();
+  const qc = useQueryClient();
+  const [section, setSection] = useState<Section>("attention");
+
+  const { data: sessions } = useQuery({ queryKey: ["sessions"], queryFn: api.listSessions, refetchInterval: 3000 });
+  const { data: worktrees, isLoading: wtLoading } = useQuery({
+    queryKey: ["allWorktrees"],
+    queryFn: api.allWorktrees,
+    refetchInterval: 15000,
+  });
+  const { data: history, isLoading: histLoading } = useQuery({
+    queryKey: ["allHistory"],
+    queryFn: api.allHistory,
+    refetchInterval: 8000,
+  });
+
+  const allPaths = projects.map((p) => p.path);
+  const projectOf = (cwd: string) =>
+    projects
+      .filter((p) => cwd === p.path || cwd.startsWith(`${p.path}/`))
+      .sort((a, b) => b.path.length - a.path.length)[0] ?? null;
+
+  // ---- Needs attention: dirty / ahead / behind / stale ---------------------------------
+  const attention = useMemo(() => {
+    const rows = projects
+      .filter((p) => p.dirty || p.ahead > 0 || p.behind > 0)
+      .sort((a, b) => {
+        const score = (p: ProjectInfo) => (p.dirty ? 2 : 0) + (p.behind > 0 ? 1 : 0) + (p.ahead > 0 ? 1 : 0);
+        return score(b) - score(a);
+      });
+    return rows;
+  }, [projects]);
+
+  // ---- Stacks breakdown --------------------------------------------------------------
+  const stacks = useMemo(() => {
+    const counts = new Map<string, number>();
+    let unknown = 0;
+    for (const p of projects) {
+      if (p.stack) counts.set(p.stack, (counts.get(p.stack) ?? 0) + 1);
+      else unknown++;
+    }
+    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    return { rows, unknown };
+  }, [projects]);
+
+  const openSession = (cwd: string, cli = "zsh", args: string[] = ["-l"]) => {
+    api
+      .spawnAgent(cli, cwd, args)
+      .then((id) => {
+        qc.invalidateQueries({ queryKey: ["sessions"] });
+        setFocusSessionId(id);
+        setFocusTab("sessions");
+        setMode("focus");
+      })
+      .catch((e) => pushToast(`Could not open session: ${String(e)}`, "error"));
+  };
+
+  const gitOp = async (path: string, op: "push" | "pull", label: string) => {
+    try {
+      await api.gitOp(path, op);
+      qc.invalidateQueries({ queryKey: ["scan"] });
+      pushToast(`${label} ok`, "ok");
+    } catch (e) {
+      pushToast(`${label} failed: ${String(e)}`, "error");
+    }
+  };
+
+  const resume = async (cli: string, cwd: string, fork = false) => {
+    try {
+      const id = await api.resumeSession(cli, cwd, fork);
+      qc.invalidateQueries({ queryKey: ["sessions"] });
+      setFocusSessionId(id);
+      setFocusTab("sessions");
+      setMode("focus");
+    } catch (e) {
+      pushToast(`Could not resume ${cli}: ${String(e)}`, "error");
+    }
+  };
+
+  const counts: [string, number, string][] = [
+    ["projects", projects.length, "text-text"],
+    ["sessions", (sessions ?? []).length, "text-text"],
+    ["agents", (sessions ?? []).filter((s) => isAgentCli(s.cli)).length, "text-accent"],
+    ["dirty", attention.filter((p) => p.dirty).length, "text-warn"],
+    ["ahead / behind", projects.filter((p) => p.ahead > 0 || p.behind > 0).length, "text-ok"],
+  ];
+
+  const TABS: [Section, string][] = [
+    ["attention", "Needs attention"],
+    ["activity", "Recent activity"],
+    ["worktrees", "Worktrees"],
+    ["stacks", "Stacks"],
+  ];
+
+  return (
+    <div className="card p-4 sm:p-5 min-w-0">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2 text-[13px] uppercase tracking-[0.07em] text-faint font-semibold">
+          Overview
+        </div>
+        <button
+          className="text-[12.5px] text-accent hover:underline"
+          onClick={() => setSettingsOpen(true)}
+        >
+          Settings
+        </button>
+      </div>
+
+      {/* Stat tiles */}
+      <div className="grid grid-cols-2 min-[700px]:grid-cols-5 gap-2 mb-4">
+        {counts.map(([label, n, color]) => (
+          <div
+            key={label}
+            className="rounded-sm border border-border/70 bg-panel2/40 px-3 py-2"
+          >
+            <div className={`mono text-2xl leading-none ${color}`}>{n}</div>
+            <div className="text-faint text-[11px] uppercase tracking-wide mt-1.5">{label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Sub-section tabs */}
+      <div className="flex items-center gap-0 border-b border-border mb-3 overflow-x-auto">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            className={`px-3 pb-2 pt-1 text-[13.5px] border-b-2 -mb-px whitespace-nowrap transition-colors ${
+              section === id
+                ? "border-accent-strong text-text"
+                : "border-transparent text-faint hover:text-muted"
+            }`}
+            onClick={() => setSection(id)}
+          >
+            {label}
+            {id === "attention" && attention.length > 0 && (
+              <span className="ml-1.5 chip !py-0 !px-1.5 text-[11px] text-warn">{attention.length}</span>
+            )}
+            {id === "worktrees" && (worktrees?.length ?? 0) > 0 && (
+              <span className="ml-1.5 text-[11px] text-faint">{worktrees!.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Needs attention */}
+      {section === "attention" && (
+        <div>
+          {attention.length === 0 ? (
+            <p className="text-dim text-[14px] py-1">All projects are clean and in sync.</p>
+          ) : (
+            <ul className="space-y-1">
+              {attention.slice(0, 10).map((p) => (
+                <li key={p.path} className="flex items-center gap-2 py-1 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      p.dirty ? "bg-warn" : p.behind > 0 ? "bg-danger" : "bg-ok"
+                    }`}
+                  />
+                  <button
+                    className="text-[14.5px] text-text2 truncate hover:text-accent text-left"
+                    onClick={() => selectProject(p)}
+                    title={p.path}
+                  >
+                    {p.name}
+                  </button>
+                  <span className="mono text-[12px] text-faint shrink-0">{p.branch ?? "—"}</span>
+                  <span className="flex items-center gap-1.5 text-[12.5px] shrink-0">
+                    {p.dirty && <span className="text-warn">dirty</span>}
+                    {p.ahead > 0 && <span className="text-ok">↑{p.ahead}</span>}
+                    {p.behind > 0 && <span className="text-danger">↓{p.behind}</span>}
+                  </span>
+                  <span className="ml-auto flex items-center gap-1 shrink-0">
+                    <button
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
+                      title="Show changes (Diff)"
+                      onClick={() => {
+                        selectProject(p);
+                        setFocusTab("diff");
+                      }}
+                    >
+                      <GitCompare size={12} /> Diff
+                    </button>
+                    {p.ahead > 0 && (
+                      <button
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
+                        title="git push"
+                        onClick={() => gitOp(p.path, "push", "Push")}
+                      >
+                        <ArrowUpFromLine size={12} /> Push
+                      </button>
+                    )}
+                    {p.behind > 0 && (
+                      <button
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
+                        title="git pull --ff-only"
+                        onClick={() => gitOp(p.path, "pull", "Pull")}
+                      >
+                        <ArrowDownToLine size={12} /> Pull
+                      </button>
+                    )}
+                    <button
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-faint hover:text-accent hover:border-accent/40"
+                      title="Open a shell in this project"
+                      onClick={() => openSession(p.path)}
+                    >
+                      <TerminalSquare size={12} />
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Recent activity (session history across projects, oldest → newest) */}
+      {section === "activity" && (
+        <div>
+          {histLoading ? (
+            <div className="flex items-center gap-2 py-1">
+              <Spinner size={12} />
+              <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+            </div>
+          ) : !history || history.length === 0 ? (
+            <p className="text-dim text-[14px] py-1">
+              No agent sessions yet. Start one from a project's Sessions tab and it shows here.
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {history.slice(0, 10).map((h, i) => {
+                const owner = projectOf(h.cwd);
+                return (
+                  <li key={`${h.cli}-${h.started_at}-${i}`} className="flex items-center gap-2 py-1 min-w-0">
+                    <AgentLogo agent={h.cli} size={16} className="shrink-0" />
+                    <span className="mono text-[13px] text-text2 shrink-0">{h.cli}</span>
+                    <span className="text-[14px] text-muted truncate min-w-0">
+                      {owner?.name ?? h.cwd}
+                    </span>
+                    {h.goal && <span className="text-[12.5px] text-faint truncate min-w-0">— {h.goal}</span>}
+                    <span className="ml-auto text-[12px] text-dim shrink-0">{timeAgo(h.started_at)}</span>
+                    <span className="flex items-center gap-1 shrink-0">
+                      {isAgentCli(h.cli) && (
+                        <button
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
+                          title={`Reopen: ${h.cli} --continue`}
+                          onClick={() => resume(h.cli, h.cwd, false)}
+                        >
+                          <RotateCcw size={12} /> Reopen
+                        </button>
+                      )}
+                      {h.cli.includes("claude") && (
+                        <button
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-faint hover:text-accent hover:border-accent/40"
+                          title="Fork: claude --continue --fork-session"
+                          onClick={() => resume(h.cli, h.cwd, true)}
+                        >
+                          <Split size={12} />
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Worktrees across all projects */}
+      {section === "worktrees" && (
+        <div>
+          {wtLoading ? (
+            <div className="flex items-center gap-2 py-1">
+              <Spinner size={12} />
+              <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+            </div>
+          ) : !worktrees || worktrees.length === 0 ? (
+            <p className="text-dim text-[14px] py-1">
+              No extra worktrees. Create one from a project's context panel (right side, Worktrees).
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {worktrees.map((w) => (
+                <li key={w.path} className="flex items-center gap-2 py-1 min-w-0">
+                  <GitBranch size={14} className="text-faint shrink-0" />
+                  <span className="mono text-[13px] text-text2 shrink-0">{w.branch || w.path}</span>
+                  <span className="text-[13px] text-faint truncate min-w-0">{w.project_name}</span>
+                  {w.dirty && (
+                    <span className="w-2 h-2 rounded-full bg-warn shrink-0" title="uncommitted changes" />
+                  )}
+                  <span className="ml-auto flex items-center gap-1 shrink-0">
+                    <button
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-muted hover:text-accent hover:border-accent/40"
+                      title="Start a shell session in this worktree"
+                      onClick={() => openSession(w.path)}
+                    >
+                      <TerminalSquare size={12} /> Shell
+                    </button>
+                    <button
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-border text-[12.5px] text-faint hover:text-accent hover:border-accent/40"
+                      title="Show in project (Diff)"
+                      onClick={() => {
+                        const owner = projects.find((p) => p.path === w.project);
+                        if (owner) selectProject(owner);
+                        setFocusTab("diff");
+                      }}
+                    >
+                      <ExternalLink size={12} />
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Stacks */}
+      {section === "stacks" && (
+        <div>
+          {stacks.rows.length === 0 ? (
+            <p className="text-dim text-[14px] py-1">No stacks detected.</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {stacks.rows.map(([stack, n]) => (
+                  <button
+                    key={stack}
+                    className="chip chip-accent !text-[13.5px] !py-1.5 !px-3"
+                    title={`Filter Folders to ${stack} projects`}
+                    onClick={() => onStackFilter(stack)}
+                  >
+                    {STACK_LABEL[stack] ?? stack}
+                    <span className="mono text-[12px] text-faint">{n}</span>
+                  </button>
+                ))}
+                {stacks.unknown > 0 && (
+                  <span className="chip !text-[13.5px] !py-1.5 !px-3" title="No stack marker detected">
+                    other <span className="mono text-[12px] text-faint">{stacks.unknown}</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-[12.5px] text-dim mt-3">
+                Click a stack to filter the Folders list. Click{" "}
+                <button className="text-accent hover:underline" onClick={() => onStackFilter(null)}>
+                  show all
+                </button>{" "}
+                in Folders to reset.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Small helper dot legend under attention */}
+      {section === "attention" && attention.length > 0 && (
+        <p className="text-[12px] text-dim mt-3 flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle size={12} className="text-warn" /> dirty
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <HistoryIcon size={12} className="text-ok" /> ahead
+          </span>
+          <span className="text-faint">— push or pull straight from Home</span>
+        </p>
+      )}
+    </div>
+  );
+}

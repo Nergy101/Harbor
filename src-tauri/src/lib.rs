@@ -528,6 +528,90 @@ async fn set_integration(name: String, enabled: bool) -> Result<(), String> {
     config::save_config(&cfg).map_err(|e| e.to_string())
 }
 
+/// All extra worktrees (one entry per non-main worktree) across every project
+/// known to the DB. `project` is the owning repo path, `project_name` its name.
+#[derive(Debug, Clone, Serialize)]
+struct WorktreeOverview {
+    project: String,
+    project_name: String,
+    path: String,
+    branch: String,
+    dirty: bool,
+}
+
+#[tauri::command]
+async fn all_worktrees(state: State<'_, AppState>) -> Result<Vec<WorktreeOverview>, String> {
+    let projects = state.db.all_projects().map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for p in projects {
+            let repo = std::path::PathBuf::from(&p.path);
+            let Ok(trees) = git::list_worktrees(&repo) else {
+                continue;
+            };
+            for w in trees {
+                // Skip the main worktree (the project dir itself) and its
+                // canonicalized twin; those aren't "extra" checkouts.
+                let wp = std::fs::canonicalize(&w.path).unwrap_or_else(|_| std::path::PathBuf::from(&w.path));
+                let pp = std::fs::canonicalize(&p.path).unwrap_or_else(|_| std::path::PathBuf::from(&p.path));
+                if wp == pp || w.path == p.path {
+                    continue;
+                }
+                out.push(WorktreeOverview {
+                    project: p.path.clone(),
+                    project_name: p.name.clone(),
+                    path: wp.to_string_lossy().to_string(),
+                    branch: w.branch,
+                    dirty: w.dirty,
+                });
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Full session history across every project, newest first (capped).
+#[tauri::command]
+async fn all_history(state: State<'_, AppState>) -> Result<Vec<HistoryEntry>, String> {
+    let mut list: Vec<HistoryEntry> = state
+        .db
+        .get_kv("session_history")
+        .map_err(|e| e.to_string())?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    list.reverse();
+    list.truncate(40);
+    Ok(list)
+}
+
+/// A user-pinned command for a project (Home → Quick actions).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CommandPreset {
+    id: String,
+    project: String,
+    label: String,
+    command: String,
+}
+
+#[tauri::command]
+async fn list_presets(state: State<'_, AppState>) -> Result<Vec<CommandPreset>, String> {
+    let raw = state
+        .db
+        .get_kv("presets")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_else(|| "[]".to_string());
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+#[tauri::command]
+async fn set_presets(state: State<'_, AppState>, presets: Vec<CommandPreset>) -> Result<(), String> {
+    let raw = serde_json::to_string(&presets).map_err(|e| e.to_string())?;
+    state.db.set_kv("presets", &raw).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SavedSession {
     id: u64,
@@ -790,6 +874,10 @@ fn set_dock_icon() {
             rename_session,
             get_saved_sessions,
             set_saved_sessions,
+            all_worktrees,
+            all_history,
+            list_presets,
+            set_presets,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Harbor");

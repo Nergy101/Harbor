@@ -83,6 +83,21 @@ export interface HistoryEntry {
   started_at: number;
 }
 
+export interface WorktreeOverview {
+  project: string;
+  project_name: string;
+  path: string;
+  branch: string;
+  dirty: boolean;
+}
+
+export interface CommandPreset {
+  id: string;
+  project: string;
+  label: string;
+  command: string;
+}
+
 export interface TicketResult {
   tracker: string;
   id: string;
@@ -207,6 +222,10 @@ export const api = {
     invoke<string>("git_checkout", { path, branch, create }),
   gitCreatePr: (path: string) => invoke<string>("git_create_pr", { path }),
   sessionHistory: (cwd: string) => invoke<HistoryEntry[]>("session_history", { cwd }),
+  allWorktrees: () => invoke<WorktreeOverview[]>("all_worktrees"),
+  allHistory: () => invoke<HistoryEntry[]>("all_history"),
+  listPresets: () => invoke<CommandPreset[]>("list_presets"),
+  setPresets: (presets: CommandPreset[]) => invoke<void>("set_presets", { presets }),
   resumeSession: (cli: string, cwd: string, fork: boolean) =>
     invoke<number>("resume_session", { cli, cwd, fork }),
   setIntegration: (name: string, enabled: boolean) =>

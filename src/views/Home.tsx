@@ -2,11 +2,13 @@
 //! Sections: Bookmarked → Folders (per-root tracker/agent config) → Agents → Board → Stats.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, GitBranch, Star, Zap, Settings2, ArrowRight, Square } from "lucide-react";
+import { ChevronRight, GitBranch, Star, Zap, Settings2, ArrowRight, Square, X } from "lucide-react";
 import { api, type ProjectInfo, type RootConfig } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
+import { HomeOverview } from "@/views/HomeOverview";
+import { HomeQuickActions } from "@/views/HomeQuickActions";
 import { AgentLogo } from "@/shell/AgentLogo";
 import {
   agentForProject,
@@ -99,6 +101,7 @@ export function Home() {
     useHarbor();
   const qc = useQueryClient();
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const [stackFilter, setStackFilter] = useState<string | null>(null);
   const [expandedList, setExpandedList] = useState<Record<string, boolean>>({});
 
   const { data: scan, isLoading: scanLoading, isFetching: scanFetching } = useQuery({
@@ -157,8 +160,10 @@ export function Home() {
     .filter((p): p is ProjectInfo => !!p);
 
   // Group projects by absolute root path, then match each root to its config key.
+  // A stack filter (set from the Overview → Stacks section) narrows this list.
+  const filteredProjects = stackFilter ? projects.filter((p) => p.stack === stackFilter) : projects;
   const byRoot = new Map<string, ProjectInfo[]>();
-  for (const p of projects) {
+  for (const p of filteredProjects) {
     const list = byRoot.get(p.root) ?? [];
     list.push(p);
     byRoot.set(p.root, list);
@@ -251,7 +256,20 @@ export function Home() {
           title="Folders"
           className="md:col-span-2 min-w-0"
           loading={scanLoading || cfgLoading}
-          action={<AddRootButton compact />}
+          action={
+            <span className="flex items-center gap-2">
+              {stackFilter && (
+                <button
+                  className="chip chip-accent !text-[12px] !py-0.5 !px-2 inline-flex items-center gap-1"
+                  onClick={() => setStackFilter(null)}
+                  title="Clear the stack filter"
+                >
+                  {stackFilter} · {filteredProjects.length} <X size={11} />
+                </button>
+              )}
+              <AddRootButton compact />
+            </span>
+          }
         >
           {scanLoading || cfgLoading ? (
             <ul className="space-y-2">
@@ -501,35 +519,21 @@ export function Home() {
           </BentoCard>
         )}
 
-        <BentoCard
-          title="Stats"
-          className="md:col-span-2"
-          loading={scanFetching || sessionsFetching || boardsFetching}
-        >
-          <div className="flex flex-wrap gap-x-10 gap-y-3 text-[14px]">
-            <div>
-              <div className="mono text-2xl text-text">{projects.length}</div>
-              <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">projects</div>
+        {/* Overview — big statistics card: stats, needs attention, activity, worktrees, stacks */}
+        <div className="md:col-span-2 min-w-0">
+          <HomeOverview projects={projects} onStackFilter={setStackFilter} />
+        </div>
+
+        {/* Quick actions — pinned commands run as shell sessions */}
+        <BentoCard title="Quick actions" className="md:col-span-2" loading={scanLoading}>
+          {scanLoading ? (
+            <div className="flex items-center gap-2 py-1">
+              <Spinner size={12} />
+              <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
             </div>
-            <div>
-              <div className="mono text-2xl text-text">{(sessions ?? []).length}</div>
-              <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">sessions</div>
-            </div>
-            <div>
-              <div className="mono text-2xl text-text">
-                {(sessions ?? []).filter(isRunningAgent).length}
-              </div>
-              <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">agents</div>
-            </div>
-            {cfg?.integrations?.swrm && (
-              <div>
-                <div className="mono text-2xl text-text">
-                  {(boards ?? []).reduce((a, b) => a + b.cards.length, 0)}
-                </div>
-                <div className="text-faint text-[12px] uppercase tracking-wide mt-0.5">swrm cards</div>
-              </div>
-            )}
-          </div>
+          ) : (
+            <HomeQuickActions projects={projects} />
+          )}
         </BentoCard>
       </div>
     </div>
