@@ -89,6 +89,8 @@ export interface WorktreeOverview {
   path: string;
   branch: string;
   dirty: boolean;
+  /** Unix seconds of most recent activity — only worktrees older than 14 days are listed. */
+  last_active: number;
 }
 
 export interface CommandPreset {

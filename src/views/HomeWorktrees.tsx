@@ -94,7 +94,7 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
         worktrees && worktrees.length > 0 ? (
           <span className="text-[12.5px] text-dim">
             {worktrees.length} worktree{worktrees.length === 1 ? "" : "s"} · {groups.length} folder
-            {groups.length === 1 ? "" : "s"}
+            {groups.length === 1 ? "" : "s"} · older than 2 weeks
           </span>
         ) : undefined
       }
@@ -106,7 +106,8 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
         </div>
       ) : !worktrees || worktrees.length === 0 ? (
         <p className="text-dim text-[14px] py-1">
-          No extra worktrees. Create one from a project's context panel (right side, Worktrees).
+          No extra worktrees older than 2 weeks (recent ones are hidden). Create one from a project's
+          context panel (right side, Worktrees).
         </p>
       ) : (
         <div className="grid grid-cols-1 min-[1300px]:grid-cols-2 gap-2">
@@ -175,7 +176,8 @@ export function HomeWorktrees({ projects }: { projects: ProjectInfo[] }) {
           <span className="text-muted">Ask agent which to remove</span> starts the agent in that
           folder (e.g. <span className="mono">~/code</span>) with a prompt to review its worktrees
           and propose which are outdated to remove and which to keep — it won't remove anything
-          without your go-ahead.
+          without your go-ahead. Only worktrees with no activity in the last 2 weeks are listed, so
+          recent work is kept.
         </p>
       )}
     </BentoCard>

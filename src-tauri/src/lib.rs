@@ -709,6 +709,55 @@ struct WorktreeOverview {
     path: String,
     branch: String,
     dirty: bool,
+    /// Unix seconds of the most recent known activity (fs mtime or HEAD commit).
+    last_active: i64,
+}
+
+/// How old a worktree must be before it shows up in Worktrees / cleanup.
+const WORKTREE_MIN_AGE_DAYS: i64 = 14;
+
+/// Best-effort "last activity" timestamp (unix seconds) for a worktree dir:
+/// the newest of the directory's own mtime, its top-level entries (depth 2,
+/// skipping `.git`), and the HEAD commit time. A freshly created worktree
+/// reports ~now even if its branch points at an old commit.
+fn worktree_last_active(wt: &std::path::Path) -> i64 {
+    fn scan(p: &std::path::Path, depth: u8, best: &mut i64) {
+        if let Ok(md) = std::fs::metadata(p) {
+            if let Ok(m) = md.modified() {
+                if let Ok(d) = m.duration_since(std::time::UNIX_EPOCH) {
+                    *best = (*best).max(d.as_secs() as i64);
+                }
+            }
+        }
+        if depth == 0 || p.is_file() {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(p) else {
+            return;
+        };
+        for e in rd.flatten().take(64) {
+            let name = e.file_name();
+            if name == ".git" || name == "node_modules" || name == "target" {
+                continue;
+            }
+            scan(&e.path(), depth - 1, best);
+        }
+    }
+    let mut best: i64 = 0;
+    scan(wt, 2, &mut best);
+    // HEAD commit time of this worktree (works if HEAD is a valid commit).
+    if let Ok(out) = std::process::Command::new("git")
+        .args(["log", "-1", "--format=%ct"])
+        .current_dir(wt)
+        .output()
+    {
+        if out.status.success() {
+            if let Ok(t) = String::from_utf8_lossy(&out.stdout).trim().parse::<i64>() {
+                best = best.max(t);
+            }
+        }
+    }
+    best
 }
 
 #[tauri::command]
@@ -729,12 +778,23 @@ async fn all_worktrees(state: State<'_, AppState>) -> Result<Vec<WorktreeOvervie
                 if wp == pp || w.path == p.path {
                     continue;
                 }
+                // Keep recent work for a bit: skip worktrees younger than
+                // WORKTREE_MIN_AGE_DAYS (default 14 days).
+                let last_active = worktree_last_active(&wp);
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                if last_active > 0 && now - last_active < WORKTREE_MIN_AGE_DAYS * 86_400 {
+                    continue;
+                }
                 out.push(WorktreeOverview {
                     project: p.path.clone(),
                     project_name: p.name.clone(),
                     path: wp.to_string_lossy().to_string(),
                     branch: w.branch,
                     dirty: w.dirty,
+                    last_active,
                 });
             }
         }
@@ -1054,4 +1114,49 @@ fn set_dock_icon() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Harbor");
+}
+
+#[cfg(test)]
+mod wt_age_tests {
+    use super::*;
+    #[test]
+    fn recent_worktree_detected_as_fresh() {
+        let dir = std::env::temp_dir().join(format!("harbor-wt-age-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let t = worktree_last_active(&dir);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert!(now - t < 60, "fresh dir should look recent, got {}", now - t);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn backdated_worktree_is_old() {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", "--git-dir"])
+            .current_dir("..")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let dir = std::env::temp_dir().join(format!("harbor-wt-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "x").unwrap();
+        // Backdate file + dir mtime 30 days.
+        let back = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 86_400);
+        for p in [dir.join("a.txt"), dir.clone()] {
+            let f = std::fs::File::open(&p).unwrap();
+            let times = std::fs::FileTimes::new().set_modified(back);
+            f.set_times(times).unwrap();
+        }
+        let t = worktree_last_active(&dir);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert!(now - t > 25 * 86_400, "backdated should look old, got {}", now - t);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
