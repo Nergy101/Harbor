@@ -205,6 +205,10 @@ pub fn agent_mode_choices() -> Vec<(&'static str, Vec<(&'static str, &'static st
             ],
         ),
         ("opencode", vec![("", "default"), ("auto", "auto approve")]),
+        (
+            "hermes",
+            vec![("", "default"), ("yolo", "yolo (bypass approvals)")],
+        ),
     ]
 }
 
@@ -241,6 +245,10 @@ pub fn agent_mode_args(cli: &str, mode: Option<&str>) -> Vec<String> {
         "gemini" => flag(&["--approval-mode", mode]),
         "opencode" => match mode {
             "auto" => flag(&["--auto"]),
+            _ => Vec::new(),
+        },
+        "hermes" => match mode {
+            "yolo" => flag(&["--yolo"]),
             _ => Vec::new(),
         },
         _ => Vec::new(),

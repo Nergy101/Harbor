@@ -9,7 +9,7 @@ import { UpdatesPanel } from "@/views/UpdatesPanel";
 import { useHarbor } from "@/store";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
-const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
+const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes"];
 
 export function Settings() {
   const { settingsOpen, setSettingsOpen, theme, setTheme } = useHarbor();

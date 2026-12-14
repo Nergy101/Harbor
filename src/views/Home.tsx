@@ -20,7 +20,7 @@ import {
 } from "@/lib/agents";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
-const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode"];
+const AGENTS = ["claude", "vibe", "codex", "gemini", "opencode", "hermes"];
 
 /** Number of grid columns used by the Agents card at the current width. */
 function useAgentCols(): number {
