@@ -4,6 +4,17 @@ All notable changes to Harbor are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); Harbor
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-15
+
+### Changed
+
+- Release workflow: fetch full history + tags in the release job so release notes can link/compare to the previous tag
+- Release workflow: fetch full history + tags in the release job so release notes can link/compare to the previous tag
+
+### Fixed
+
+- Give spawned sessions the login-shell PATH — a GUI-launched Harbor.app got a minimal PATH (/usr/bin:/bin:…), so agent CLIs in Homebrew/~/.local/bin (claude, vibe, …) weren't found and 'spawn agent' failed
+
 ## [0.1.4] - 2026-12-14
 
 ### Changed
