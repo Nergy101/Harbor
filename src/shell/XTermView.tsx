@@ -227,16 +227,38 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
     const attach = async (id: number) => {
       sessionRef.current = id;
       setStatus("running");
-      const pending: Uint8Array[] = [];
+      // Events that arrive while we fetch the backfill snapshot are queued here.
+      const pending: { seq: number; bytes: Uint8Array }[] = [];
       let ready = false;
+      // Highest seq written so far — so a chunk that is both in the snapshot
+      // and queued as an event is not written twice.
+      let lastSeq = 0;
       unlisteners.push(
         await listen<string>(`session://output/${id}`, (ev) => {
-          const bytes = decodeB64(ev.payload);
+          // Payload is `{"seq":N,"b64":"..."}`: seq lets us dedupe against the snapshot.
+          let seq = 0;
+          let b64 = ev.payload;
+          try {
+            const msg = JSON.parse(ev.payload) as { seq?: number; b64?: string };
+            if (msg && typeof msg.b64 === "string") {
+              seq = msg.seq ?? 0;
+              b64 = msg.b64;
+            }
+          } catch {
+            /* legacy/plain base64 payload */
+          }
+          const bytes = decodeB64(b64);
           const st = useHarbor.getState();
           const last = st.sessionActivity[id] ?? 0;
           if (Date.now() - last > 800) st.markSessionActivity(id);
-          if (ready) term.write(bytes);
-          else pending.push(bytes);
+          if (ready) {
+            if (seq === 0 || seq > lastSeq) {
+              if (seq > lastSeq) lastSeq = seq;
+              term.write(bytes);
+            }
+          } else {
+            pending.push({ seq, bytes });
+          }
         }),
       );
       unlisteners.push(
@@ -246,8 +268,26 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
           onExited?.();
         }),
       );
+      // Replay what the session already printed before we attached: output is
+      // streamed only while a terminal listens, so a session that ran while
+      // the Sessions view was unmounted (e.g. on Home → "Go into", or after
+      // switching Focus tabs) would otherwise show an empty terminal.
+      try {
+        const snap = await api.sessionOutput(id);
+        if (snap) {
+          for (const c of snap.chunks) term.write(decodeB64(c.b64));
+          lastSeq = snap.last_seq;
+        }
+      } catch {
+        /* snapshot unavailable — just stream live */
+      }
       ready = true;
-      for (const chunk of pending) term.write(chunk);
+      for (const chunk of pending) {
+        if (chunk.seq === 0 || chunk.seq > lastSeq) {
+          if (chunk.seq > lastSeq) lastSeq = chunk.seq;
+          term.write(chunk.bytes);
+        }
+      }
       api.sessionResize(id, term.rows, term.cols).catch(() => {});
       // Make the terminal take keyboard input right away (typing in a
       // freshly-attached session shouldn't need an extra click).

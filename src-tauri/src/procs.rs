@@ -2,7 +2,7 @@
 use anyhow::{Context, Result};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -30,6 +30,48 @@ pub enum SessionStatus {
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Keep the last N bytes of PTY output per session so a (re)attaching terminal
+/// can replay what it missed. Output is also streamed live as events, but a
+/// listener only exists while a terminal is mounted (the Sessions view is
+/// unmounted on Home / other Focus tabs) — without the buffer, "Go into" or
+/// switching back to a tab showed an empty terminal.
+const OUTPUT_BUFFER_MAX: usize = 512 * 1024;
+
+#[derive(Default)]
+struct OutputBuffer {
+    chunks: VecDeque<(u64, Vec<u8>)>,
+    total: usize,
+    last_seq: u64,
+}
+
+impl OutputBuffer {
+    fn push(&mut self, data: Vec<u8>) -> u64 {
+        self.last_seq += 1;
+        let seq = self.last_seq;
+        self.total += data.len();
+        self.chunks.push_back((seq, data));
+        while self.total > OUTPUT_BUFFER_MAX && self.chunks.len() > 1 {
+            if let Some((_, old)) = self.chunks.pop_front() {
+                self.total -= old.len();
+            }
+        }
+        seq
+    }
+}
+
+/// Snapshot of a session's buffered output (for terminal re-attach).
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionOutput {
+    pub last_seq: u64,
+    pub chunks: Vec<SessionOutputChunk>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionOutputChunk {
+    pub seq: u64,
+    pub b64: String,
+}
 
 /// PATH used for spawned CLIs/shells. A GUI-launched macOS app gets a minimal
 /// PATH (`/usr/bin:/bin:/usr/sbin:/sbin`) that misses Homebrew, `~/.local/bin`,
@@ -94,6 +136,8 @@ struct SessionHandle {
     cwd: String,
     child: Box<dyn Child + Send>,
     master: Box<dyn MasterPty + Send>,
+    /// Ring buffer of recent output chunks (seq, bytes) for re-attach replay.
+    out: Arc<Mutex<OutputBuffer>>,
     /// Taken once at spawn: `MasterPty::take_writer` hands out the writer only
     /// once, so writing through it must be reused across `write` calls.
     writer: Box<dyn Write + Send>,
@@ -182,19 +226,26 @@ impl Procs {
         // multi-byte sequences and escape sequences; xterm.js has its own
         // incremental UTF-8/parser state and must see the raw bytes.
         let status = Arc::new(Mutex::new(SessionStatus::Running));
+        let out = Arc::new(Mutex::new(OutputBuffer::default()));
         {
             use base64::Engine as _;
             let mut reader = master.try_clone_reader().context("clone pty reader")?;
             let app = app.clone();
             let status = status.clone();
+            let out = out.clone();
             std::thread::spawn(move || {
                 let mut buf = [0u8; 8192];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
-                            let b64 = base64::engine::general_purpose::STANDARD.encode(&buf[..n]);
-                            let _ = app.emit(&format!("session://output/{id}"), b64);
+                            let bytes = buf[..n].to_vec();
+                            let seq = out.lock().unwrap().push(bytes.clone());
+                            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                            // `{seq, b64}`: seq lets a re-attaching terminal skip
+                            // chunks it already replayed from the snapshot.
+                            let payload = serde_json::json!({ "seq": seq, "b64": b64 }).to_string();
+                            let _ = app.emit(&format!("session://output/{id}"), payload);
                         }
                         Err(_) => break,
                     }
@@ -209,6 +260,7 @@ impl Procs {
             cwd: cwd.to_string(),
             child,
             master,
+            out,
             writer,
             status,
             started_at,
@@ -216,6 +268,26 @@ impl Procs {
         };
         self.sessions.lock().unwrap().insert(id, handle);
         Ok(id)
+    }
+
+    /// Snapshot of the buffered output of a session (replay on (re)attach).
+    pub fn output_snapshot(&self, id: u64) -> Option<SessionOutput> {
+        use base64::Engine as _;
+        let sessions = self.sessions.lock().unwrap();
+        let h = sessions.get(&id)?;
+        let buf = h.out.lock().unwrap();
+        let chunks = buf
+            .chunks
+            .iter()
+            .map(|(seq, data)| SessionOutputChunk {
+                seq: *seq,
+                b64: base64::engine::general_purpose::STANDARD.encode(data),
+            })
+            .collect();
+        Some(SessionOutput {
+            last_seq: buf.last_seq,
+            chunks,
+        })
     }
 
     /// Rename a session's goal (user-edited tab title).

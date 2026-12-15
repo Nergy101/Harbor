@@ -240,6 +240,16 @@ async fn session_write(state: State<'_, AppState>, id: u64, data: String) -> Res
     state.procs.write(id, &data).map_err(|e| e.to_string())
 }
 
+/// Buffered output of a session (replayed by a terminal when it (re)attaches,
+/// e.g. after "Go into" or switching Focus tabs).
+#[tauri::command]
+async fn session_output(
+    state: State<'_, AppState>,
+    id: u64,
+) -> Result<Option<procs::SessionOutput>, String> {
+    Ok(state.procs.output_snapshot(id))
+}
+
 #[tauri::command]
 async fn session_resize(
     state: State<'_, AppState>,
@@ -1331,6 +1341,7 @@ pub fn run() {
             list_sessions,
             spawn_agent,
             session_write,
+            session_output,
             session_resize,
             kill_session,
             session_history,

@@ -34,6 +34,15 @@ export interface CommitInfo {
   ts: number;
 }
 
+export interface SessionOutputChunk {
+  seq: number;
+  b64: string;
+}
+export interface SessionOutput {
+  last_seq: number;
+  chunks: SessionOutputChunk[];
+}
+
 export interface AgentSession {
   id: number;
   cli: string;
@@ -227,6 +236,7 @@ export const api = {
   renameSession: (id: number, title: string | null) =>
     invoke<void>("rename_session", { id, title }),
   sessionWrite: (id: number, data: string) => invoke<void>("session_write", { id, data }),
+  sessionOutput: (id: number) => invoke<SessionOutput | null>("session_output", { id }),
   sessionResize: (id: number, rows: number, cols: number) =>
     invoke<void>("session_resize", { id, rows, cols }),
   killSession: (id: number) => invoke<void>("kill_session", { id }),
