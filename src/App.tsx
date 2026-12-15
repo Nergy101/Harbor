@@ -8,6 +8,7 @@ import { Focus } from "@/views/Focus";
 import { CommandPalette } from "@/palette/CommandPalette";
 import { Settings } from "@/views/Settings";
 import { Toasts } from "@/shell/Toasts";
+import { ErrorBoundary } from "@/shell/ErrorBoundary";
 import { Cheatsheet } from "@/shell/Cheatsheet";
 import { HintLayer } from "@/shell/HintLayer";
 import { NotificationPanel, NotificationPopups } from "@/shell/Notifications";
@@ -94,7 +95,7 @@ export default function App() {
     <div className="h-full w-full flex flex-col bg-bg text-text overflow-hidden">
       <TopStrip />
       <div className="flex-1 min-h-0 mode-switch">
-        {mode === "home" ? <Home /> : <Focus />}
+        <ErrorBoundary>{mode === "home" ? <Home /> : <Focus />}</ErrorBoundary>
       </div>
       <CommandPalette />
       <Settings />

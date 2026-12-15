@@ -1,0 +1,270 @@
+//! Config / settings commands: config text, roots, bookmarks, agent modes,
+//! integrations, presets, and opening paths in external apps.
+use serde::Serialize;
+use tauri::State;
+
+use super::AppState;
+use crate::config;
+
+// ---------- Open in external apps ----------
+
+#[tauri::command]
+pub async fn open_in_terminal(path: String) -> Result<(), String> {
+    // macOS: open Terminal.app at the directory.
+    let script = format!(
+        "tell application \"Terminal\" to do script \"cd {}\"",
+        path.replace('"', "\\\"")
+    );
+    let out = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_in_editor(path: String, editor: Option<String>) -> Result<(), String> {
+    let editor = editor.unwrap_or_else(|| "code".to_string());
+    let out = std::process::Command::new(&editor)
+        .arg(&path)
+        .spawn()
+        .map_err(|e| format!("spawn {editor}: {e}"))?;
+    drop(out);
+    Ok(())
+}
+
+// ---------- Config text ----------
+
+#[tauri::command]
+pub async fn get_config_text() -> Result<String, String> {
+    config::config_text().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_config_text(text: String) -> Result<(), String> {
+    config::save_config_text(&text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_config() -> Result<config::HarborConfig, String> {
+    config::load_config().map_err(|e| e.to_string())
+}
+
+/// Normalize a picked absolute path to a `~/...` key when it's under the home dir,
+/// so it merges with the default roots instead of duplicating them.
+fn normalize_root_key(path: &str) -> String {
+    if let Some(home) = dirs::home_dir() {
+        if let Ok(rel) = std::path::Path::new(path).strip_prefix(&home) {
+            return format!("~/{}", rel.display());
+        }
+    }
+    path.to_string()
+}
+
+#[tauri::command]
+pub async fn set_root(
+    path: String,
+    tracker: Option<String>,
+    agent: Option<String>,
+    args: Option<String>,
+) -> Result<(), String> {
+    let key = normalize_root_key(&path);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    let mut rc = cfg.roots.remove(&key).unwrap_or_default();
+    rc.tracker = tracker.filter(|s| !s.is_empty());
+    rc.agent = agent.filter(|s| !s.is_empty());
+    rc.args = args.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    cfg.roots.insert(key, rc);
+    config::save_config(&cfg).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_root(path: String) -> Result<(), String> {
+    let key = normalize_root_key(&path);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    cfg.roots.remove(&key);
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+// ---------- Bookmarks ----------
+
+#[tauri::command]
+pub async fn get_bookmarks(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let raw = state
+        .db
+        .get_kv("bookmarks")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_else(|| "[]".to_string());
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn set_bookmarks(state: State<'_, AppState>, paths: Vec<String>) -> Result<(), String> {
+    let raw = serde_json::to_string(&paths).map_err(|e| e.to_string())?;
+    state
+        .db
+        .set_kv("bookmarks", &raw)
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- Agent modes ----------
+
+#[derive(serde::Serialize)]
+pub struct AgentModeOption {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct AgentModesInfo {
+    pub agent: String,
+    pub choices: Vec<AgentModeOption>,
+    /// User-defined modes for this agent (name + raw CLI args).
+    pub custom: Vec<config::AgentModeDef>,
+}
+
+/// Mode choices per coding agent (for the Settings UI): the built-in list
+/// (default first) plus any user-defined modes for that agent.
+#[tauri::command]
+pub async fn agent_mode_choices() -> Result<Vec<AgentModesInfo>, String> {
+    let cfg = config::load_config().map_err(|e| e.to_string())?;
+    Ok(config::agent_list(&cfg)
+        .into_iter()
+        .map(|agent| {
+            let choices = config::mode_choices_for(&cfg, &agent)
+                .into_iter()
+                .map(|(value, label)| AgentModeOption { value, label })
+                .collect();
+            let custom = config::custom_modes(&cfg, &agent);
+            AgentModesInfo {
+                agent,
+                choices,
+                custom,
+            }
+        })
+        .collect())
+}
+
+/// Add an agent from the extended CLI catalog (awesome-cli-coding-agents) to
+/// the Agent modes list / folder agent pickers.
+#[tauri::command]
+pub async fn add_extra_agent(agent: String) -> Result<(), String> {
+    let a = config::agent_base(&agent);
+    if a.is_empty() {
+        return Err("agent name is required".into());
+    }
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    if !config::DEFAULT_AGENTS.contains(&a.as_str()) && !cfg.extra_agents.contains(&a) {
+        cfg.extra_agents.push(a);
+    }
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+/// Remove an extra agent (back to the 8 defaults).
+#[tauri::command]
+pub async fn remove_extra_agent(agent: String) -> Result<(), String> {
+    let a = config::agent_base(&agent);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    cfg.extra_agents.retain(|x| x != &a);
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+/// Set the default mode for a coding agent (`None`/"" → its own default).
+#[tauri::command]
+pub async fn set_agent_mode(agent: String, mode: Option<String>) -> Result<(), String> {
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    // `None`/"" → keep the key with an empty value, meaning "the agent's own
+    // default" (no mode flag). (A missing key would fall back to built-ins.)
+    let v = mode.map(|m| m.trim().to_string()).unwrap_or_default();
+    cfg.agent_modes.insert(agent, v);
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+/// Add (or replace) a user-defined mode for a coding agent: a `name` shown in
+/// Settings and the raw CLI `args` passed to the agent when that mode is on.
+#[tauri::command]
+pub async fn add_agent_mode(agent: String, name: String, args: String) -> Result<(), String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("mode name is required".into());
+    }
+    let base = config::agent_base(&agent);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    let list = cfg.agent_modes_custom.entry(base).or_default();
+    if let Some(existing) = list.iter_mut().find(|m| m.name == name) {
+        existing.args = args.trim().to_string();
+    } else {
+        list.push(config::AgentModeDef {
+            name,
+            args: args.trim().to_string(),
+        });
+    }
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+/// Remove a user-defined mode. If it was the selected mode for that agent,
+/// fall back to the agent's own default.
+#[tauri::command]
+pub async fn remove_agent_mode(agent: String, name: String) -> Result<(), String> {
+    let base = config::agent_base(&agent);
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    if let Some(list) = cfg.agent_modes_custom.get_mut(&base) {
+        list.retain(|m| m.name != name);
+        if list.is_empty() {
+            cfg.agent_modes_custom.remove(&base);
+        }
+    }
+    if cfg.agent_modes.get(&base).map(String::as_str) == Some(name.as_str()) {
+        cfg.agent_modes.insert(base, String::new());
+    }
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_integration(name: String, enabled: bool) -> Result<(), String> {
+    let mut cfg = config::load_config().map_err(|e| e.to_string())?;
+    match name.as_str() {
+        "swrm" => cfg.integrations.swrm = enabled,
+        other => return Err(format!("unknown integration: {other}")),
+    }
+    config::save_config(&cfg).map_err(|e| e.to_string())
+}
+
+// ---------- Command presets ----------
+
+/// A user-pinned command for a project (Home → Quick actions).
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct CommandPreset {
+    pub id: String,
+    pub project: String,
+    pub label: String,
+    pub command: String,
+}
+
+#[tauri::command]
+pub async fn list_presets(state: State<'_, AppState>) -> Result<Vec<CommandPreset>, String> {
+    let raw = state
+        .db
+        .get_kv("presets")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_else(|| "[]".to_string());
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn set_presets(
+    state: State<'_, AppState>,
+    presets: Vec<CommandPreset>,
+) -> Result<(), String> {
+    let raw = serde_json::to_string(&presets).map_err(|e| e.to_string())?;
+    state
+        .db
+        .set_kv("presets", &raw)
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}

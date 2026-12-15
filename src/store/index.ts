@@ -38,6 +38,40 @@ export type Mode = "home" | "focus";
 export type Theme = "dark" | "light";
 const THEME_KEY = "harbor.theme";
 
+// ---- UI-state persistence (survives app restarts) ----
+const UI_KEY = "harbor.ui";
+
+interface PersistedUi {
+  mode?: Mode;
+  focusTab?: HarborState["focusTab"];
+  navCollapsed?: boolean;
+  bookmarks?: string[];
+}
+
+function loadPersistedUi(): PersistedUi {
+  try {
+    const raw = localStorage.getItem(UI_KEY);
+    if (raw) return JSON.parse(raw) as PersistedUi;
+  } catch {
+    /* ignore */
+  }
+  return {};
+}
+
+function persistUi(st: HarborState) {
+  try {
+    const p: PersistedUi = {
+      mode: st.mode,
+      focusTab: st.focusTab,
+      navCollapsed: st.navCollapsed,
+      bookmarks: st.bookmarks,
+    };
+    localStorage.setItem(UI_KEY, JSON.stringify(p));
+  } catch {
+    /* ignore */
+  }
+}
+
 function initialTheme(): Theme {
   try {
     const t = localStorage.getItem(THEME_KEY);
@@ -162,6 +196,8 @@ interface HarborState {
   setSessionAttention: (id: number, on: boolean) => void;
 }
 
+const persistedUi = loadPersistedUi();
+
 export const useHarbor = create<HarborState>((set, get) => ({
   theme: initialTheme(),
   setTheme: (theme) => {
@@ -169,10 +205,10 @@ export const useHarbor = create<HarborState>((set, get) => ({
     set({ theme });
   },
 
-  mode: "home",
+  mode: persistedUi.mode === "focus" ? "focus" : "home",
   setMode: (mode) => set((st) => ({ mode, navCollapsed: mode === "focus" ? true : st.navCollapsed })),
 
-  navCollapsed: true,
+  navCollapsed: persistedUi.navCollapsed ?? true,
   setNavCollapsed: (navCollapsed) => set({ navCollapsed }),
 
   projects: [],
@@ -216,10 +252,10 @@ export const useHarbor = create<HarborState>((set, get) => ({
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
 
-  focusTab: "plan",
+  focusTab: persistedUi.focusTab ?? "plan",
   setFocusTab: (focusTab) => set({ focusTab }),
 
-  bookmarks: [],
+  bookmarks: persistedUi.bookmarks ?? [],
   setBookmarks: (bookmarks) => set({ bookmarks }),
   toggleBookmark: (path) => {
     const cur = get().bookmarks;
@@ -298,3 +334,6 @@ export const useHarbor = create<HarborState>((set, get) => ({
       return { attentionSessionIds: next };
     }),
 }));
+
+// Persist selected UI state (mode, focus tab, nav, bookmarks) across restarts.
+useHarbor.subscribe((st) => persistUi(st));

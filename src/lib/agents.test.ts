@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import {
+  AGENT_CLIS,
+  isAgentCli,
+  isRunningAgent,
+  partitionSessions,
+  rootEntryForRoot,
+  trackerForRoot,
+  agentForRoot,
+  agentForProject,
+  sessionBelongsTo,
+  sessionsForProject,
+  sessionsForRoot,
+} from "@/lib/agents";
+import type { HarborConfig } from "@/lib/tauri";
+
+const cfg: HarborConfig = {
+  roots: {
+    "~/code": { tracker: "linear", agent: "vibe", team: null, args: null },
+    "/opt/repos": { tracker: null, agent: "codex", team: null, args: null },
+  },
+  integrations: { swrm: false },
+  trackers: { linear: { api_key: null } },
+};
+
+describe("isAgentCli", () => {
+  it("matches known agent CLIs", () => {
+    for (const cli of AGENT_CLIS) expect(isAgentCli(cli)).toBe(true);
+  });
+  it("matches absolute paths and version suffixes", () => {
+    expect(isAgentCli("/usr/local/bin/claude")).toBe(true);
+    expect(isAgentCli("claude-2")).toBe(true);
+    expect(isAgentCli("/opt/homebrew/bin/vibe")).toBe(true);
+  });
+  it("rejects shells and unknown binaries", () => {
+    expect(isAgentCli("zsh")).toBe(false);
+    expect(isAgentCli("bash")).toBe(false);
+    expect(isAgentCli("nvim")).toBe(false);
+    expect(isAgentCli(null)).toBe(false);
+    expect(isAgentCli(undefined)).toBe(false);
+    expect(isAgentCli("")).toBe(false);
+  });
+  it("does not false-positive on prefixes", () => {
+    expect(isAgentCli("claudefoo")).toBe(false);
+    expect(isAgentCli("picasso")).toBe(false);
+  });
+});
+
+describe("isRunningAgent / partitionSessions", () => {
+  it("requires running status", () => {
+    expect(isRunningAgent({ cli: "claude", status: "running" })).toBe(true);
+    expect(isRunningAgent({ cli: "claude", status: "exited" })).toBe(false);
+    expect(isRunningAgent({ cli: "zsh", status: "running" })).toBe(false);
+  });
+  it("partitions into agents and all sessions", () => {
+    const list = [
+      { cli: "claude", status: "running" as const },
+      { cli: "zsh", status: "running" as const },
+      { cli: "codex", status: "exited" as const },
+    ];
+    const { agents, sessions } = partitionSessions(list);
+    expect(agents.map((a) => a.cli)).toEqual(["claude"]);
+    expect(sessions).toHaveLength(3);
+    expect(partitionSessions(undefined).agents).toEqual([]);
+  });
+});
+
+describe("root config resolution", () => {
+  it("resolves ~/ roots by suffix", () => {
+    expect(trackerForRoot(cfg, "/Users/chris/code")).toBe("linear");
+    expect(agentForRoot(cfg, "/Users/chris/code")).toBe("vibe");
+    expect(trackerForRoot(cfg, "/Users/chris/other")).toBeNull();
+  });
+  it("resolves absolute roots exactly", () => {
+    expect(agentForRoot(cfg, "/opt/repos")).toBe("codex");
+    expect(rootEntryForRoot(cfg, "/opt/repos")).toBeDefined();
+    expect(rootEntryForRoot(cfg, "/opt/repos2")).toBeUndefined();
+  });
+  it("agentForProject goes through the project root", () => {
+    expect(agentForProject(cfg, { root: "/Users/chris/code" })).toBe("vibe");
+    expect(agentForProject(undefined, { root: "/x" })).toBe("claude");
+  });
+});
+
+describe("sessionBelongsTo", () => {
+  const paths = ["/code/a", "/code/a/sub"];
+  it("exact match belongs", () => {
+    expect(sessionBelongsTo("/code/a", "/code/a", paths)).toBe(true);
+  });
+  it("subdir belongs to the longest-prefix owner only", () => {
+    expect(sessionBelongsTo("/code/a/sub/deep", "/code/a/sub", paths)).toBe(true);
+    expect(sessionBelongsTo("/code/a/sub/deep", "/code/a", paths)).toBe(false);
+    expect(sessionBelongsTo("/code/a/wt", "/code/a", paths)).toBe(true);
+  });
+  it("outside paths never belong", () => {
+    expect(sessionBelongsTo("/other", "/code/a", paths)).toBe(false);
+    expect(sessionBelongsTo("/code/ab", "/code/a", paths)).toBe(false);
+  });
+});
+
+describe("sessionsForProject / sessionsForRoot", () => {
+  const paths = ["/code/a", "/code/a/sub"];
+  const sessions = [
+    { cwd: "/code/a" },
+    { cwd: "/code/a/sub" },
+    { cwd: "/code/a/sub/wt" },
+    { cwd: "/code" },
+    { cwd: "/code/misc" },
+  ];
+  it("project filter keeps only owned sessions (longest-prefix owner wins)", () => {
+    const ownedA = sessionsForProject(sessions, "/code/a", paths).map((s) => s.cwd);
+    expect(ownedA).toEqual(["/code/a"]);
+    const ownedSub = sessionsForProject(sessions, "/code/a/sub", paths).map((s) => s.cwd);
+    expect(ownedSub).toEqual(["/code/a/sub", "/code/a/sub/wt"]);
+  });
+  it("root filter keeps root + unowned children", () => {
+    const owned = sessionsForRoot(sessions, "/code", paths).map((s) => s.cwd);
+    expect(owned.sort()).toEqual(["/code", "/code/misc"]);
+  });
+  it("null project yields nothing", () => {
+    expect(sessionsForProject(sessions, null, paths)).toEqual([]);
+    expect(sessionsForRoot(undefined, "/code", paths)).toEqual([]);
+  });
+});

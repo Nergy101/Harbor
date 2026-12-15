@@ -140,8 +140,10 @@ export function Diff() {
       </div>
 
       {isLoading ? (
-        <div className="flex-1 flex items-center justify-center gap-2 text-dim text-[14px]">
-          <Spinner size={13} /> Loading diff…
+        <div className="flex-1 p-4 space-y-2">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="h-2.5 rounded bg-panel2 animate-pulse" style={{ width: `${88 - (i % 4) * 12}%` }} />
+          ))}
         </div>
       ) : error ? (
         <div className="p-3 text-danger text-[13.5px]">{String(error)}</div>

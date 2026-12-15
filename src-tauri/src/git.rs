@@ -935,3 +935,58 @@ pub fn create_pr(path: &Path) -> Result<String> {
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
+
+#[cfg(test)]
+mod parse_tests {
+    use super::*;
+
+    #[test]
+    fn numstat_plain_files() {
+        let out = "3\t1\tsrc/a.ts\04\t0\tsrc/b.ts\0";
+        let r = parse_numstat(out);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0], (None, "src/a.ts".to_string(), 3, 1));
+        assert_eq!(r[1], (None, "src/b.ts".to_string(), 4, 0));
+    }
+
+    #[test]
+    fn numstat_binary_and_rename() {
+        // binary file shows "-" for add/del; rename has empty path then old/new.
+        let out = "-\t-\timg.png\01\t2\0\0old.ts\0new.ts\0";
+        let r = parse_numstat(out);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0], (None, "img.png".to_string(), 0, 0));
+        assert_eq!(r[1], (Some("old.ts".to_string()), "new.ts".to_string(), 1, 2));
+    }
+
+    #[test]
+    fn name_status_maps_codes() {
+        let out = "M\0src/a.ts\0A\0src/b.ts\0R100\0old.ts\0new.ts\0D\0gone.ts\0";
+        let r = parse_name_status(out);
+        assert_eq!(r.len(), 4);
+        assert_eq!(r[0], ("src/a.ts".to_string(), "modified".to_string(), None));
+        assert_eq!(r[1], ("src/b.ts".to_string(), "added".to_string(), None));
+        assert_eq!(
+            r[2],
+            ("new.ts".to_string(), "renamed".to_string(), Some("old.ts".to_string()))
+        );
+        assert_eq!(r[3], ("gone.ts".to_string(), "deleted".to_string(), None));
+    }
+
+    #[test]
+    fn unified_diff_groups_hunks() {
+        let out = "@@ -1,3 +1,4 @@\n context\n-old\n+new\n@@ -10,2 +10,2 @@\n x\n-y\n+z\n";
+        let d = parse_unified(out, "f.ts");
+        assert_eq!(d.path, "f.ts");
+        assert_eq!(d.hunks.len(), 2);
+        assert_eq!(d.hunks[0].header, "@@ -1,3 +1,4 @@");
+        assert_eq!(d.hunks[0].lines, vec![" context", "-old", "+new"]);
+        assert_eq!(d.hunks[1].lines, vec![" x", "-y", "+z"]);
+    }
+
+    #[test]
+    fn unified_diff_without_hunks_is_empty() {
+        let d = parse_unified("diff --git a/f b/f\n", "f.ts");
+        assert!(d.hunks.is_empty());
+    }
+}

@@ -1,12 +1,15 @@
 //! Board tab — swrm kanban boards (columns = status, cards grouped).
 //! Reads boards via `list_boards` (registry `~/.swarmboard/boards.json`, with a
 //! zero-config fallback to `~/.kanban/kanban.db`).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { RefreshCw, User } from "lucide-react";
+import { Command, RefreshCw, Search, User } from "lucide-react";
 import { api, type BoardCard } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { Spinner } from "@/shell/BentoCard";
+import { SkeletonList } from "@/shell/Skeleton";
+import { useDebouncedValue } from "@/lib/hooks";
+import { reportError } from "@/lib/errors";
 
 const COLUMN_ORDER = ["backlog", "todo", "in_progress", "in-progress", "doing", "review", "blocked", "done", "archived"];
 
@@ -19,8 +22,15 @@ function prettyColumn(col: string): string {
   return col.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function BoardError({ error }: { error: unknown }) {
+  useEffect(() => {
+    reportError(error, "Could not load boards");
+  }, [error]);
+  return <div className="text-danger text-[14px] p-3">{String(error)}</div>;
+}
+
 export function Board() {
-  const { setSettingsOpen } = useHarbor();
+  const { setSettingsOpen, openPalette } = useHarbor();
   const { data: config } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const { data: boards, isLoading, isFetching, refetch, error } = useQuery({
     queryKey: ["boards"],
@@ -28,6 +38,8 @@ export function Board() {
     refetchInterval: 5000,
   });
   const [boardIndex, setBoardIndex] = useState(0);
+  const [filter, setFilter] = useState("");
+  const debouncedFilter = useDebouncedValue(filter.trim().toLowerCase(), 150);
 
   const board = boards?.[boardIndex] ?? boards?.[0] ?? null;
 
@@ -35,13 +47,17 @@ export function Board() {
     const map = new Map<string, BoardCard[]>();
     if (!board) return map;
     for (const c of board.cards) {
+      if (debouncedFilter) {
+        const hay = `${c.title} ${c.actor ?? ""} ${c.labels.join(" ")}`.toLowerCase();
+        if (!hay.includes(debouncedFilter)) continue;
+      }
       const col = c.column || "backlog";
       const list = map.get(col) ?? [];
       list.push(c);
       map.set(col, list);
     }
     return map;
-  }, [board]);
+  }, [board, debouncedFilter]);
 
   const cols = useMemo(
     () => [...columns.keys()].sort((a, b) => columnRank(a) - columnRank(b) || a.localeCompare(b)),
@@ -49,13 +65,13 @@ export function Board() {
   );
 
   if (error) {
-    return <div className="text-danger text-[14px] p-3">{String(error)}</div>;
+    return <BoardError error={error} />;
   }
 
   if (isLoading) {
     return (
-      <div className="h-[60vh] flex items-center justify-center gap-2 text-dim text-[14px]">
-        <Spinner size={13} /> Loading boards…
+      <div className="h-full p-4">
+        <SkeletonList n={6} />
       </div>
     );
   }
@@ -94,8 +110,25 @@ export function Board() {
           ))}
         </select>
         <span className="text-faint">{board?.cards.length ?? 0} cards</span>
+        <div className="relative">
+          <Search size={11} className="absolute left-1.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
+          <input
+            className="bg-panel2 border border-border rounded-sm text-[12.5px] text-text pl-5 pr-1.5 py-0.5 w-[180px] outline-none hover:border-border-strong focus:border-accent/40"
+            placeholder="filter cards…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </div>
         <button
-          className="ml-auto inline-flex items-center gap-1 text-faint hover:text-text"
+          className="inline-flex items-center gap-1 text-faint hover:text-text"
+          title="Command palette (⌘K)"
+          onClick={() => openPalette()}
+        >
+          <Command size={11} />
+          <span className="text-[12.5px]">⌘K</span>
+        </button>
+        <button
+          className="inline-flex items-center gap-1 text-faint hover:text-text"
           onClick={() => refetch()}
         >
           {isFetching ? <Spinner size={11} /> : <RefreshCw size={11} />}

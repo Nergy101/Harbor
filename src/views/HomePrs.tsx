@@ -274,10 +274,14 @@ export function HomePrs({ projects }: { projects: ProjectInfo[] }) {
       }
     >
       {isLoading && !prs ? (
-        <div className="flex items-center gap-2 py-1">
-          <Spinner size={12} />
-          <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
-        </div>
+        <ul className="space-y-1.5 py-1">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <li key={i} className="flex items-center gap-2 px-0.5">
+              <Spinner size={11} />
+              <div className={`h-2.5 rounded bg-panel2 animate-pulse ${i % 2 === 0 ? "w-2/3" : "w-2/5"}`} />
+            </li>
+          ))}
+        </ul>
       ) : list.length === 0 ? (
         <p className="text-dim text-[14px] py-1">
           No open pull requests across your projects. PRs are fetched with the GitHub CLI (<span className="mono">gh pr list</span>).

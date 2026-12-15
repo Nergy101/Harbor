@@ -5,7 +5,7 @@
 //! `+ New` starts another shell or agent session in the project directory.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, History, Plus, RotateCcw, Split, Square, TerminalSquare, X } from "lucide-react";
+import { ChevronDown, Command, History, Plus, RotateCcw, Split, Square, TerminalSquare, X } from "lucide-react";
 import { api, type AgentSession, type SavedSession } from "@/lib/tauri";
 import { XTermView } from "@/shell/XTermView";
 import { AgentLogo } from "@/shell/AgentLogo";
@@ -35,6 +35,7 @@ export function Sessions() {
     setSessionActions,
     attentionSessionIds,
     setWatchedSessionId,
+    openPalette,
   } = useHarbor();
   const qc = useQueryClient();
   const [activeId, setActiveId] = useState<number | null>(focusSessionId);
@@ -395,6 +396,17 @@ export function Sessions() {
         ))}
 
       </div>
+        {/* Command palette (⌘K) */}
+        <div className="absolute right-[118px] top-1/2 -translate-y-1/2">
+          <button
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[13px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+            title="Command palette (⌘K)"
+            onClick={() => openPalette()}
+          >
+            <Command size={12} />
+            <span className="text-[12px] text-faint">⌘K</span>
+          </button>
+        </div>
         {/* History (reopen / fork last session) */}
         <div className="absolute right-[72px] top-1/2 -translate-y-1/2" ref={historyRef}>
           <button

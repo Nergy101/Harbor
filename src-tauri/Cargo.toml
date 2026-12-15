@@ -35,6 +35,10 @@ base64 = "0.21"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 
+[dev-dependencies]
+# `test` feature enables `tauri::test::mock_app()` for integration tests.
+tauri = { version = "2", features = ["test"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSImage"] }

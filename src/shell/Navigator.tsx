@@ -3,7 +3,7 @@
 //! Auto-collapses to a compact "Current" card whenever you open a project,
 //! root or session (so the content gets the room). Expanding shows the full
 //! tree to pick something else.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ChevronRight,
   ChevronsLeft,
@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import { useHarbor } from "@/store";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/tauri";
+import { api, type ProjectInfo, type WorktreeInfo } from "@/lib/tauri";
+import { useVirtualList } from "@/lib/virtual";
 import { AddRootButton } from "@/shell/AddRootButton";
 import { AgentLogo } from "@/shell/AgentLogo";
 import {
@@ -177,76 +178,106 @@ export function Navigator() {
     return acc;
   }, {});
 
+  // Flatten the tree (root header + project rows + worktree rows) into fixed-
+  // height rows and window them — a root with hundreds of projects stays smooth.
+  type Row =
+    | { kind: "root"; root: string; h: number }
+    | { kind: "project"; p: ProjectInfo; h: number }
+    | { kind: "worktree"; w: WorktreeInfo; h: number };
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = [];
+    for (const [root, projs] of Object.entries(byRoot)) {
+      out.push({ kind: "root", root, h: 37 });
+      if (!navCollapsed && (expanded[root] ?? true)) {
+        for (const p of projs) {
+          out.push({ kind: "project", p, h: 31 });
+          if (selectedProject?.path === p.path) {
+            for (const w of worktrees ?? []) out.push({ kind: "worktree", w, h: 25 });
+          }
+        }
+      }
+    }
+    return out;
+  }, [byRoot, navCollapsed, expanded, selectedProject, worktrees]);
+
+  const virt = useVirtualList(rows, (r) => r.h);
+
   return (
     <div className="h-full flex flex-col min-h-0 text-[14px]" data-nav-collapsed={navCollapsed ? "1" : "0"}>
       <CurrentCard onToggle={() => setNavCollapsed(!navCollapsed)} />
-        <div className="flex-1 min-h-0 overflow-y-auto p-2">
-          {Object.entries(byRoot).map(([root, projs]) => (
-            <div key={root} className="mb-1">
-              <div
-                className={`flex items-center gap-0.5 w-full rounded-sm transition-colors ${
-                  selectedRoot === root ? "bg-panel2 text-text" : "text-faint hover:bg-panel"
-                }`}
-              >
-                <button
-                  className="shrink-0 px-1 py-2 text-faint hover:text-text transition-colors"
-                  title={
-                    navCollapsed
-                      ? "Show folders and projects"
-                      : expanded[root] ?? true
-                        ? "Collapse folder"
-                        : "Expand folder"
-                  }
-                  onClick={() => {
-                    if (navCollapsed) {
-                      setNavCollapsed(false);
-                      return;
-                    }
-                    setExpanded((e) => ({ ...e, [root]: !(e[root] ?? true) }));
-                  }}
-                >
-                  <ChevronRight
-                    size={14}
-                    className={`transition-transform ${!navCollapsed && (expanded[root] ?? true) ? "rotate-90" : ""}`}
-                  />
-                </button>
-                <button
-                  className="flex items-center gap-1.5 flex-1 min-w-0 text-left px-1 py-1.5 hover:text-text transition-colors"
-                  title={`${root} — open the folder itself (sessions in the folder root, e.g. agent cleanups)`}
-                  onClick={() => selectRoot(root)}
-                >
-                  <AgentLogo agent={cfg ? agentForRoot(cfg, root) : null} size={15} />
-                  <span className="mono text-[13.5px] truncate">{shortPath(root)}</span>
-                </button>
-              </div>
-              {!navCollapsed &&
-                (expanded[root] ?? true) &&
-                projs.map((p) => (
-                  <div key={p.path}>
+        <div ref={virt.ref} className="flex-1 min-h-0 overflow-y-auto p-2">
+          <div style={{ height: virt.total, position: "relative" }}>
+          {virt.rows.map((r) => {
+            const top = { position: "absolute" as const, top: r.top, left: 0, right: 0, height: r.height };
+            if (r.item.kind === "root") {
+              const root = r.item.root;
+              return (
+                <div key={root} style={top} className="mb-1">
+                  <div
+                    className={`flex items-center gap-0.5 w-full rounded-sm transition-colors ${
+                      selectedRoot === root ? "bg-panel2 text-text" : "text-faint hover:bg-panel"
+                    }`}
+                  >
                     <button
-                      className={`flex items-center gap-2 w-full text-left px-3 py-1.5 rounded-sm ml-1 hover:bg-panel transition-colors ${
-                        selectedProject?.path === p.path ? "bg-panel2 text-text" : "text-muted"
-                      }`}
-                      onClick={() => selectProject(p)}
+                      className="shrink-0 px-1 py-2 text-faint hover:text-text transition-colors"
+                      title={
+                        navCollapsed
+                          ? "Show folders and projects"
+                          : expanded[root] ?? true
+                            ? "Collapse folder"
+                            : "Expand folder"
+                      }
+                      onClick={() => {
+                        if (navCollapsed) {
+                          setNavCollapsed(false);
+                          return;
+                        }
+                        setExpanded((e) => ({ ...e, [root]: !(e[root] ?? true) }));
+                      }}
                     >
-                      <AgentLogo agent={cfg ? agentForProject(cfg, p) : null} size={15} className="shrink-0" />
-                      <span className="truncate text-[14px]">{p.name}</span>
-                      {p.dirty && <span className="w-2 h-2 rounded-full bg-warn shrink-0" />}
+                      <ChevronRight
+                        size={14}
+                        className={`transition-transform ${!navCollapsed && (expanded[root] ?? true) ? "rotate-90" : ""}`}
+                      />
                     </button>
-                    {selectedProject?.path === p.path &&
-                      (worktrees ?? []).map((w) => (
-                        <div
-                          key={w.path}
-                          className="flex items-center gap-1.5 ml-6 px-3 py-1 text-faint"
-                        >
-                          <GitBranch size={12} />
-                          <span className="mono text-[13px] truncate">{w.branch}</span>
-                        </div>
-                      ))}
+                    <button
+                      className="flex items-center gap-1.5 flex-1 min-w-0 text-left px-1 py-1.5 hover:text-text transition-colors"
+                      title={`${root} — open the folder itself (sessions in the folder root, e.g. agent cleanups)`}
+                      onClick={() => selectRoot(root)}
+                    >
+                      <AgentLogo agent={cfg ? agentForRoot(cfg, root) : null} size={15} />
+                      <span className="mono text-[13.5px] truncate">{shortPath(root)}</span>
+                    </button>
                   </div>
-                ))}
-            </div>
-          ))}
+                </div>
+              );
+            }
+            if (r.item.kind === "project") {
+              const p = r.item.p;
+              return (
+                <div key={p.path} style={top}>
+                  <button
+                    className={`flex items-center gap-2 w-full text-left px-3 py-1.5 rounded-sm ml-1 hover:bg-panel transition-colors ${
+                      selectedProject?.path === p.path ? "bg-panel2 text-text" : "text-muted"
+                    }`}
+                    onClick={() => selectProject(p)}
+                  >
+                    <AgentLogo agent={cfg ? agentForProject(cfg, p) : null} size={15} className="shrink-0" />
+                    <span className="truncate text-[14px]">{p.name}</span>
+                    {p.dirty && <span className="w-2 h-2 rounded-full bg-warn shrink-0" />}
+                  </button>
+                </div>
+              );
+            }
+            const w = r.item.w;
+            return (
+              <div key={w.path} style={top} className="flex items-center gap-1.5 ml-6 px-3 py-1 text-faint">
+                <GitBranch size={12} />
+                <span className="mono text-[13px] truncate">{w.branch}</span>
+              </div>
+            );
+          })}
+          </div>
           {projects.length === 0 && (
             <div className="px-2 py-4 flex flex-col items-start gap-2">
               <p className="text-dim text-[13px]">No projects found.</p>

@@ -13,6 +13,12 @@ pub struct Db {
 impl Db {
     pub fn open() -> Result<Self> {
         let path = db_path()?;
+        Self::open_at(&path)
+    }
+
+    /// Open (creating if needed) a database at an explicit path — used by tests
+    /// so they don't touch the real `~/.harbor/harbor.db`.
+    pub fn open_at(path: &std::path::Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
