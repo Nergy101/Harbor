@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "xterm";
 import { FitAddon } from "xterm-addon-fit";
 import { SearchAddon } from "xterm-addon-search";
+import { CanvasAddon } from "xterm-addon-canvas";
 import { listen } from "@tauri-apps/api/event";
 import "xterm/css/xterm.css";
 import { api } from "@/lib/tauri";
@@ -131,6 +132,22 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
     term.loadAddon(search);
     searchRef.current = search;
     term.open(host);
+    // Canvas renderer instead of the default DOM renderer: it draws the block
+    // element / box-drawing characters itself (customGlyphs), so full-block
+    // art — like Claude Code's startup logo (▐▛███▛█ with a black-background
+    // cutout) — connects seamlessly. With the DOM renderer, the font's block
+    // glyphs don't fill the 1.25 line height and the logo shows black seams.
+    // Must be loaded after `open` (see the addon's README). Kept so it can be
+    // disposed *before* term.dispose(): with xterm 5.3 the addon's auto-dispose
+    // inside AddonManager throws (RenderService.setRenderer(undefined)).
+    let canvasAddon: CanvasAddon | null = null;
+    try {
+      canvasAddon = new CanvasAddon();
+      term.loadAddon(canvasAddon);
+    } catch {
+      canvasAddon = null;
+      /* canvas unavailable — DOM renderer still works (with seams) */
+    }
     try {
       fit.fit();
     } catch {
@@ -202,6 +219,11 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
       dataDisposable.dispose();
         searchRef.current = null;
       termRef.current = null;
+      try {
+        canvasAddon?.dispose();
+      } catch {
+        /* ignore */
+      }
       term.dispose();
     };
   }, []);
