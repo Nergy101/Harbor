@@ -144,3 +144,42 @@ export function sessionsForRoot<T extends { cwd: string }>(
       (s.cwd.startsWith(`${norm}/`) && !allProjectPaths.some((p) => sessionBelongsTo(s.cwd, p, allProjectPaths))),
   );
 }
+
+/** What a running agent is doing right now, derived from its output cadence. */
+export type AgentState = "working" | "idle" | "needs-attention";
+
+/** Output within this window means the agent is busy. */
+export const WORKING_WINDOW_MS = 5_000;
+/** Silence this long after output means the agent stopped and waits for you. */
+export const QUIET_BEFORE_ATTENTION_MS = 12_000;
+
+/** Needs-attention is a flag the watcher raises (and clears once seen); the rest follows output recency. */
+export function agentState(
+  session: Pick<AgentSession, "last_output_at">,
+  now: number,
+  flaggedForAttention: boolean,
+): AgentState {
+  if (flaggedForAttention) return "needs-attention";
+  return now - session.last_output_at < WORKING_WINDOW_MS ? "working" : "idle";
+}
+
+/** Lower sorts first: needs-attention, then working, then idle, then plain shells. */
+const STATE_RANK: Record<AgentState | "shell", number> = {
+  "needs-attention": 0,
+  working: 1,
+  idle: 2,
+  shell: 3,
+};
+
+export function sessionRank(state: AgentState | "shell"): number {
+  return STATE_RANK[state];
+}
+
+/** The state shown on a session's dot: agents get a state, plain shells don't. */
+export function sessionDotState(
+  session: Pick<AgentSession, "cli" | "last_output_at">,
+  now: number,
+  flaggedForAttention: boolean,
+): AgentState | "shell" {
+  return isAgentCli(session.cli) ? agentState(session, now, flaggedForAttention) : "shell";
+}

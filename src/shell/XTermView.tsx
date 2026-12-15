@@ -270,9 +270,6 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
             /* legacy/plain base64 payload */
           }
           const bytes = decodeB64(b64);
-          const st = useHarbor.getState();
-          const last = st.sessionActivity[id] ?? 0;
-          if (Date.now() - last > 800) st.markSessionActivity(id);
           if (ready) {
             if (seq === 0 || seq > lastSeq) {
               if (seq > lastSeq) lastSeq = seq;

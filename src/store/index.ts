@@ -9,6 +9,20 @@ export interface Toast {
   text: string;
 }
 
+export interface AppNotification {
+  id: number;
+  sessionId: number;
+  /** Working directory of the session — used to find its project when opening it. */
+  cwd: string;
+  title: string;
+  body: string;
+  at: number;
+  read: boolean;
+  /** Still showing as a popup in the top-right corner. */
+  popup: boolean;
+}
+const MAX_NOTIFICATIONS = 50;
+
 /** Imperative actions registered by the Sessions view so global UI (palette,
  * shortcuts, Home) can drive terminals without owning their state. */
 export interface SessionActions {
@@ -126,9 +140,23 @@ interface HarborState {
   sessionActions: SessionActions;
   setSessionActions: (a: SessionActions) => void;
 
-  // Last time each session produced output (for "agent waiting" attention).
-  sessionActivity: Record<number, number>;
-  markSessionActivity: (id: number, at?: number) => void;
+  /** The session whose terminal is on screen right now (null when none is). */
+  watchedSessionId: number | null;
+  setWatchedSessionId: (id: number | null) => void;
+
+  // In-app notification centre (agent needs attention …).
+  notifications: AppNotification[];
+  pushNotification: (n: Pick<AppNotification, "sessionId" | "cwd" | "title" | "body">) => void;
+  /** Hide the popup but keep the entry in the notification list. */
+  dismissNotificationPopup: (id: number) => void;
+  markNotificationsRead: () => void;
+  /** Remove one notification from the list. */
+  discardNotification: (id: number) => void;
+  discardAllNotifications: () => void;
+  /** Drop notifications (and attention flags) of sessions that are no longer running. */
+  discardNotificationsOfEndedSessions: (runningSessionIds: ReadonlySet<number>) => void;
+  notificationsPanelOpen: boolean;
+  setNotificationsPanelOpen: (open: boolean) => void;
   /** Sessions (running agent CLIs) that went quiet while you weren't looking. */
   attentionSessionIds: Record<number, true>;
   setSessionAttention: (id: number, on: boolean) => void;
@@ -231,9 +259,36 @@ export const useHarbor = create<HarborState>((set, get) => ({
   sessionActions: {},
   setSessionActions: (sessionActions) => set({ sessionActions }),
 
-  sessionActivity: {},
-  markSessionActivity: (id, at = Date.now()) =>
-    set((st) => ({ sessionActivity: { ...st.sessionActivity, [id]: at } })),
+  watchedSessionId: null,
+  setWatchedSessionId: (watchedSessionId) => set({ watchedSessionId }),
+
+  notifications: [],
+  pushNotification: (n) =>
+    set((st) => {
+      const id = (st.notifications[0]?.id ?? 0) + 1;
+      const entry: AppNotification = { ...n, id, at: Date.now(), read: false, popup: true };
+      return { notifications: [entry, ...st.notifications].slice(0, MAX_NOTIFICATIONS) };
+    }),
+  dismissNotificationPopup: (id) =>
+    set((st) => ({
+      notifications: st.notifications.map((n) => (n.id === id ? { ...n, popup: false } : n)),
+    })),
+  markNotificationsRead: () =>
+    set((st) => ({ notifications: st.notifications.map((n) => ({ ...n, read: true })) })),
+  discardNotification: (id) =>
+    set((st) => ({ notifications: st.notifications.filter((n) => n.id !== id) })),
+  discardAllNotifications: () => set({ notifications: [] }),
+  discardNotificationsOfEndedSessions: (runningSessionIds) =>
+    set((st) => {
+      const notifications = st.notifications.filter((n) => runningSessionIds.has(n.sessionId));
+      const stale = Object.keys(st.attentionSessionIds).filter((id) => !runningSessionIds.has(Number(id)));
+      if (notifications.length === st.notifications.length && stale.length === 0) return st;
+      const attentionSessionIds = { ...st.attentionSessionIds };
+      for (const id of stale) delete attentionSessionIds[Number(id)];
+      return { notifications, attentionSessionIds };
+    }),
+  notificationsPanelOpen: false,
+  setNotificationsPanelOpen: (notificationsPanelOpen) => set({ notificationsPanelOpen }),
   attentionSessionIds: {},
   setSessionAttention: (id, on) =>
     set((st) => {

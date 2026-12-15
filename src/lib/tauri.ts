@@ -51,6 +51,8 @@ export interface AgentSession {
   started_at: number;
   status: "running" | "exited" | "killed";
   goal: string | null;
+  /** Unix ms of the last PTY output (spawn time until the first chunk). */
+  last_output_at: number;
 }
 
 export interface DiffFile {

@@ -21,7 +21,24 @@
   .chip {
     @apply inline-flex items-center gap-1.5 border border-border bg-panel text-muted rounded-full px-2.5 py-1 text-[11px];
   }
+  .hint-popover {
+    @apply fixed z-[1000] max-w-[260px] pointer-events-none rounded-md border border-border-strong bg-panel2 text-text2 text-[12.5px] leading-snug px-2.5 py-1.5;
+    box-shadow: var(--shadow-overlay);
+  }
   .chip-accent {
     @apply text-accent border-accent/40 bg-accent-soft;
   }
+}
+
+/* Notification popup countdown: the bar shrinks to nothing, hovering the popup pauses it. */
+@keyframes popup-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.popup-countdown-bar {
+  transform-origin: left;
+  animation: popup-countdown linear forwards;
+}
+.popup-countdown:hover .popup-countdown-bar {
+  animation-play-state: paused;
 }

@@ -9,12 +9,18 @@ import { CommandPalette } from "@/palette/CommandPalette";
 import { Settings } from "@/views/Settings";
 import { Toasts } from "@/shell/Toasts";
 import { Cheatsheet } from "@/shell/Cheatsheet";
+import { HintLayer } from "@/shell/HintLayer";
+import { NotificationPanel, NotificationPopups } from "@/shell/Notifications";
+import { useAgentAttention } from "@/shell/useAgentAttention";
+import { useSessionPersistence } from "@/shell/useSessionPersistence";
 import { useHarbor } from "@/store";
 import { api, type ProjectInfo } from "@/lib/tauri";
 
 export default function App() {
   const { mode, setMode, setProjects } = useHarbor();
   const qc = useQueryClient();
+  useAgentAttention();
+  useSessionPersistence();
 
   // Live project updates from the Rust watcher.
   useEffect(() => {
@@ -34,6 +40,10 @@ export default function App() {
       if (e.key === "Escape") {
         const st = useHarbor.getState();
         // Close overlays before leaving Focus.
+        if (st.notificationsPanelOpen) {
+          st.setNotificationsPanelOpen(false);
+          return;
+        }
         if (st.cheatsheetOpen) {
           st.setCheatsheetOpen(false);
           return;
@@ -90,6 +100,9 @@ export default function App() {
       <Settings />
       <Cheatsheet />
       <Toasts />
+      <NotificationPanel />
+      <NotificationPopups />
+      <HintLayer />
     </div>
   );
 }

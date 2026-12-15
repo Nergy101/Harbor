@@ -7,16 +7,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, History, Plus, RotateCcw, Split, Square, TerminalSquare, X } from "lucide-react";
 import { api, type AgentSession, type SavedSession } from "@/lib/tauri";
-import { XTermView, notify } from "@/shell/XTermView";
+import { XTermView } from "@/shell/XTermView";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { agentForProject, agentForRoot, isAgentCli, sessionsForProject, sessionsForRoot } from "@/lib/agents";
+import { AgentStateDot } from "@/shell/AgentStateDot";
+import { agentForProject, agentForRoot, isAgentCli, sessionDotState, sessionsForProject, sessionsForRoot } from "@/lib/agents";
 import { useHarbor } from "@/store";
 
 interface SessionTab {
   id: number;
   cli: string;
   title: string;
-  running: boolean;
+  lastOutputAt: number;
 }
 
 export function Sessions() {
@@ -32,9 +33,8 @@ export function Sessions() {
     setSavedSessions,
     pushToast,
     setSessionActions,
-    sessionActivity,
     attentionSessionIds,
-    setSessionAttention,
+    setWatchedSessionId,
   } = useHarbor();
   const qc = useQueryClient();
   const [activeId, setActiveId] = useState<number | null>(focusSessionId);
@@ -63,58 +63,6 @@ export function Sessions() {
     refetchInterval: 1500,
   });
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
-  const { data: persisted } = useQuery({ queryKey: ["savedSessions"], queryFn: api.getSavedSessions });
-
-  // Hydrate remembered sessions from the DB once.
-  useEffect(() => {
-    if (persisted && savedSessions.length === 0) setSavedSessions(persisted);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [persisted]);
-
-  // Whenever the live list changes, record the running sessions in the
-  // persisted list (goal/metadata). Stopped or exited sessions are dropped —
-  // a stopped session's tab is closed, not kept as a grey dot.
-  useEffect(() => {
-    // Wait until the persisted list has been loaded, otherwise the first merge
-    // would start from an empty map and overwrite the DB (losing remembered
-    // sessions from previous runs).
-    if (!allSessions || persisted === undefined) return;
-    const byId = new Map<number, SavedSession>();
-    for (const s of savedSessions.length > 0 ? savedSessions : persisted) byId.set(s.id, s);
-    let changed = false;
-    for (const s of allSessions) {
-      if (s.status !== "running") {
-        // A stopped/exited session: its tab is gone — drop the record too.
-        if (byId.delete(s.id)) changed = true;
-        continue;
-      }
-      const prev = byId.get(s.id);
-      if (!prev) {
-        byId.set(s.id, {
-          id: s.id,
-          cli: s.cli,
-          cwd: s.cwd,
-          goal: s.goal,
-          started_at: s.started_at,
-        });
-        changed = true;
-      } else if (prev.cwd !== s.cwd) {
-        // Same id but a different directory: a stale remembered record from an
-        // older run (ids used to restart at 1). The live session wins.
-        byId.set(s.id, { id: s.id, cli: s.cli, cwd: s.cwd, goal: s.goal, started_at: s.started_at });
-        changed = true;
-      } else if (prev.goal !== s.goal || prev.cli !== s.cli) {
-        byId.set(s.id, { ...prev, goal: s.goal, cli: s.cli });
-        changed = true;
-      }
-    }
-    if (changed) {
-      const next = [...byId.values()];
-      setSavedSessions(next);
-      api.setSavedSessions(next).catch(() => {});
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSessions, persisted]);
 
   // Sessions living in this project — exact cwd match, or a worktree/subdir
   // that no more specific project owns. Only *running* sessions get a tab:
@@ -166,7 +114,7 @@ export function Sessions() {
           const folder = s.cwd.split("/").pop() || s.cwd;
           title = title ? `${title} · ${folder}` : `${s.cli} · ${folder}`;
         }
-        return { id: s.id, cli: s.cli, title, running: true };
+        return { id: s.id, cli: s.cli, title, lastOutputAt: s.last_output_at };
       }),
     [visibleSessions, planBySession, cwd, allPaths],
   );
@@ -239,37 +187,14 @@ export function Sessions() {
     if (added.length > 0) setOrder([...order, ...added]);
   }, [tabs, order]);
 
-  // Agent CLIs don't "exit" when they finish: they go quiet and wait for input.
-  // If a running agent session in this project produced output and then has
-  // been silent for a while (and its tab isn't the active one), flag the tab
-  // with an amber dot and send a system notification.
-  useEffect(() => {
-    const tick = () => {
-      const now = Date.now();
-      const st = useHarbor.getState();
-      for (const t of orderedTabs) {
-        if (!isAgentCli(t.cli)) continue;
-        const last = st.sessionActivity[t.id];
-        if (!last) continue;
-        const quiet = now - last > 12000;
-        if (t.id === activeId) {
-          if (st.attentionSessionIds[t.id]) st.setSessionAttention(t.id, false);
-          continue;
-        }
-        if (quiet && !st.attentionSessionIds[t.id]) {
-          st.setSessionAttention(t.id, true);
-          notify(
-            `${t.cli} is waiting`,
-            `${scopeName ?? t.cli}${t.title ? ` — ${t.title}` : ""}`,
-          );
-        }
-      }
-    };
-    const timer = setInterval(tick, 1500);
-    return () => clearInterval(timer);
-  }, [orderedTabs, activeId, scopeName]);
-
   const active = orderedTabs.find((t) => t.id === activeId) ?? orderedTabs[0] ?? null;
+
+  // Tell the attention watcher which terminal is on screen.
+  const activeSessionId = active?.id ?? null;
+  useEffect(() => {
+    setWatchedSessionId(activeSessionId);
+    return () => setWatchedSessionId(null);
+  }, [activeSessionId, setWatchedSessionId]);
 
   const adoptSession = async (id: number) => {
     setOrder((prev) => {
@@ -450,12 +375,7 @@ export function Sessions() {
             {i < 9 && (
               <span className="mono text-[11px] text-faint tabular-nums">{i + 1}</span>
             )}
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                attentionSessionIds[t.id] ? "bg-warn animate-pulse" : t.running ? "bg-ok" : "bg-dim"
-              }`}
-              title={attentionSessionIds[t.id] ? "Agent is waiting for input" : undefined}
-            />
+            <AgentStateDot state={sessionDotState({ cli: t.cli, last_output_at: t.lastOutputAt }, Date.now(), Boolean(attentionSessionIds[t.id]))} className="w-2 h-2" />
             <AgentLogo agent={t.cli} size={13} />
             <span className="mono">{t.cli}</span>
             {t.title && <span className="max-w-[26ch] truncate text-faint">{t.title}</span>}

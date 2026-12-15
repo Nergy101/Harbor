@@ -5,6 +5,7 @@ use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicI64;
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
@@ -18,6 +19,9 @@ pub struct AgentSession {
     pub status: SessionStatus,
     /// Goal the session was started with (e.g. the planning prompt), if any.
     pub goal: Option<String>,
+    /// Unix time in milliseconds of the last PTY output (the spawn time until the first chunk).
+    /// The UI derives working / idle / needs-attention from how long ago this was.
+    pub last_output_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -127,6 +131,50 @@ pub fn user_path() -> &'static str {
     })
 }
 
+/// The shell a "plain shell" session runs. The UI asks for `zsh -l` as its
+/// default-shell placeholder; it is swapped for the user's account shell (fish,
+/// …) so their own config — history, autosuggestions, completions, prompt —
+/// loads, just like in Ghostty/Terminal. `HARBOR_SHELL` overrides it.
+const SHELL_PLACEHOLDER: &str = "zsh";
+
+/// Account login shell: `$HARBOR_SHELL`, else macOS' directory entry (a GUI-launched app's
+/// `$SHELL` is unreliable), else `$SHELL`, else `/bin/zsh`.
+fn user_shell() -> &'static str {
+    static SHELL: OnceLock<String> = OnceLock::new();
+    SHELL.get_or_init(|| {
+        std::env::var("HARBOR_SHELL")
+            .ok()
+            .or_else(account_shell)
+            .or_else(|| std::env::var("SHELL").ok())
+            .filter(|s| std::path::Path::new(s).is_file())
+            .unwrap_or_else(|| "/bin/zsh".to_string())
+    })
+}
+
+/// `UserShell` from the macOS directory service (`dscl . -read ~ UserShell`).
+fn account_shell() -> Option<String> {
+    let home = dirs::home_dir()?;
+    let out = std::process::Command::new("dscl")
+        .args([".", "-read"])
+        .arg(home)
+        .arg("UserShell")
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .nth(1)
+        .map(str::to_string)
+}
+
+/// Swap the default-shell placeholder for the user's shell; any other command is untouched.
+fn resolve_command(cli: &str) -> String {
+    if cli == SHELL_PLACEHOLDER {
+        user_shell().to_string()
+    } else {
+        cli.to_string()
+    }
+}
+
 pub struct Procs {
     sessions: Mutex<HashMap<u64, SessionHandle>>,
 }
@@ -146,6 +194,8 @@ struct SessionHandle {
     status: Arc<Mutex<SessionStatus>>,
     started_at: i64,
     goal: Option<String>,
+    /// Updated by the output reader thread on every chunk (unix ms).
+    last_output_at: Arc<AtomicI64>,
 }
 
 impl Procs {
@@ -177,6 +227,7 @@ impl Procs {
                 started_at: h.started_at,
                 status: *h.status.lock().unwrap(),
                 goal: h.goal.clone(),
+                last_output_at: h.last_output_at.load(Ordering::Relaxed),
             })
             .collect()
     }
@@ -195,7 +246,8 @@ impl Procs {
         goal: Option<String>,
     ) -> Result<u64> {
         let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-        let mut cmd = CommandBuilder::new(cli);
+        let program = resolve_command(cli);
+        let mut cmd = CommandBuilder::new(&program);
         cmd.args(args);
         cmd.cwd(cwd);
         // GUI-launched apps don't inherit a usable TERM; xterm needs this.
@@ -227,12 +279,14 @@ impl Procs {
         // incremental UTF-8/parser state and must see the raw bytes.
         let status = Arc::new(Mutex::new(SessionStatus::Running));
         let out = Arc::new(Mutex::new(OutputBuffer::default()));
+        let last_output_at = Arc::new(AtomicI64::new(chrono::Utc::now().timestamp_millis()));
         {
             use base64::Engine as _;
             let mut reader = master.try_clone_reader().context("clone pty reader")?;
             let app = app.clone();
             let status = status.clone();
             let out = out.clone();
+            let last_output_at = last_output_at.clone();
             std::thread::spawn(move || {
                 let mut buf = [0u8; 8192];
                 loop {
@@ -240,6 +294,8 @@ impl Procs {
                         Ok(0) => break,
                         Ok(n) => {
                             let bytes = buf[..n].to_vec();
+                            last_output_at
+                                .store(chrono::Utc::now().timestamp_millis(), Ordering::Relaxed);
                             let seq = out.lock().unwrap().push(bytes.clone());
                             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
                             // `{seq, b64}`: seq lets a re-attaching terminal skip
@@ -256,7 +312,10 @@ impl Procs {
         }
 
         let handle = SessionHandle {
-            cli: cli.to_string(),
+            // Show what actually runs ("fish"), not the "zsh" placeholder.
+            cli: std::path::Path::new(&program)
+                .file_name()
+                .map_or_else(|| cli.to_string(), |n| n.to_string_lossy().into_owned()),
             cwd: cwd.to_string(),
             child,
             master,
@@ -265,6 +324,7 @@ impl Procs {
             status,
             started_at,
             goal,
+            last_output_at,
         };
         self.sessions.lock().unwrap().insert(id, handle);
         Ok(id)
@@ -339,3 +399,19 @@ impl Default for Procs {
 
 /// Shared handle stored in Tauri managed state.
 pub type SharedProcs = Arc<Procs>;
+
+#[cfg(test)]
+mod shell_resolution_tests {
+    use super::*;
+
+    #[test]
+    fn placeholder_becomes_the_user_shell() {
+        assert_eq!(resolve_command("zsh"), user_shell());
+    }
+
+    #[test]
+    fn other_commands_are_left_alone() {
+        assert_eq!(resolve_command("claude"), "claude");
+        assert_eq!(resolve_command("/bin/bash"), "/bin/bash");
+    }
+}

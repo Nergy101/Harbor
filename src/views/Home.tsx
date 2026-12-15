@@ -2,8 +2,8 @@
 //! Sections: Bookmarked → Folders (per-root tracker/agent config) → Agents → Board → Stats.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, GitBranch, Star, Zap, Settings2, ArrowRight, Square } from "lucide-react";
-import { api, type ProjectInfo, type RootConfig } from "@/lib/tauri";
+import { ChevronRight, GitBranch, Star, Zap, Settings2 } from "lucide-react";
+import { api, type AgentSession, type ProjectInfo, type RootConfig } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
@@ -12,13 +12,16 @@ import { HomeQuickActions } from "@/views/HomeQuickActions";
 import { HomeWorktrees } from "@/views/HomeWorktrees";
 import { HomePrs } from "@/views/HomePrs";
 import { AgentLogo } from "@/shell/AgentLogo";
+import { HomeSessionRow, SessionCounts } from "@/views/HomeSessionRow";
+import { StopAllButton } from "@/views/HomeStopAll";
+import { goIntoSession } from "@/lib/goIntoSession";
 import { agentsWithExtras } from "@/lib/agentCatalog";
 import {
   agentForProject,
   agentForRoot,
-  isAgentCli,
-  isRunningAgent,
   sessionBelongsTo,
+  sessionDotState,
+  sessionRank,
 } from "@/lib/agents";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
@@ -149,7 +152,7 @@ function ArgsInput({
 }
 
 export function Home() {
-  const { setProjects, selectProject, selectRoot, bookmarks, setBookmarks, setFocusTab, setFocusSessionId, setMode } =
+  const { setProjects, selectProject, selectRoot, bookmarks, setBookmarks, setFocusTab, setFocusSessionId, setMode, attentionSessionIds } =
     useHarbor();
   const qc = useQueryClient();
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -175,6 +178,12 @@ export function Home() {
     queryFn: api.listSessions,
     refetchInterval: 3000,
   });
+  const runningSessionIds = (sessions ?? []).filter((s) => s.status === "running").map((s) => s.id);
+  const stopAllSessions = () => {
+    Promise.all(runningSessionIds.map((id) => api.killSession(id).catch(() => {}))).then(() =>
+      qc.invalidateQueries({ queryKey: ["sessions"] }),
+    );
+  };
   const { data: boards, isLoading: boardsLoading, isFetching: boardsFetching } = useQuery({
     queryKey: ["boards"],
     queryFn: api.listBoards,
@@ -297,6 +306,98 @@ export function Home() {
   return (
     <div className="h-full overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full max-w-[1600px] mx-auto">
+        {/* Sessions — first thing you see: what is running and what needs you */}
+        <BentoCard
+          title="Sessions"
+          className="md:col-span-2 min-w-0"
+          loading={sessionsLoading || sessionsFetching}
+          action={
+            <span className="flex items-center gap-3">
+              <SessionCounts sessions={sessions ?? []} attention={attentionSessionIds} />
+              <StopAllButton count={runningSessionIds.length} onStopAll={stopAllSessions} />
+            </span>
+          }
+        >
+          {sessionsLoading ? (
+            <ul className="space-y-1.5">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <li key={i} className="flex items-center gap-2 px-0.5">
+                  <Spinner size={11} />
+                  <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            (() => {
+              // All running sessions (agents and plain shells), 5 rows per column;
+              // "Load more" reveals the rest. Agents first — needs attention, then
+              // working, then idle — then shells.
+              const now = Date.now();
+              const stateOf = (s: AgentSession) =>
+                sessionDotState(s, now, Boolean(attentionSessionIds[s.id]));
+              const compareSessionsForHome = (a: AgentSession, b: AgentSession) =>
+                sessionRank(stateOf(a)) - sessionRank(stateOf(b));
+              const running = (sessions ?? [])
+                .filter((s) => s.status === "running")
+                .sort(compareSessionsForHome);
+              if (running.length === 0) {
+                return <p className="text-dim text-[14px]">No sessions running.</p>;
+              }
+              const allPaths = projects.map((p) => p.path);
+              const capacity = agentCols * AGENTS_PER_COL;
+              const shown = agentsExpanded ? running : running.slice(0, capacity);
+              // Column-major grid: column 1 fills with AGENTS_PER_COL entries before
+              // column 2 starts, and so on. Rows only grow past that once the list is
+              // expanded beyond the capacity.
+              const rows = Math.max(AGENTS_PER_COL, Math.ceil(shown.length / agentCols));
+              return (
+                <>
+                  <ul
+                    className="grid gap-x-3 gap-y-2"
+                    style={{
+                      gridTemplateColumns: `repeat(${agentCols}, minmax(0, 1fr))`,
+                      gridTemplateRows: `repeat(${rows}, auto)`,
+                      gridAutoFlow: "column",
+                    }}
+                  >
+                    {shown.map((s) => {
+                      const project =
+                        projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
+                      return (
+                        <HomeSessionRow
+                          key={s.id}
+                          session={s}
+                          state={stateOf(s)}
+                          projectName={project?.name ?? null}
+                          onGoInto={() => goIntoSession(s)}
+                          onStop={() => {
+                            api.killSession(s.id).catch(() => {});
+                            qc.invalidateQueries({ queryKey: ["sessions"] });
+                          }}
+                        />
+                      );
+                    })}
+                  </ul>
+                  {running.length > capacity && (
+                    <button
+                      className="mt-2.5 inline-flex items-center gap-1.5 text-[13px] text-accent hover:underline"
+                      onClick={() => setAgentsExpanded((v) => !v)}
+                    >
+                      {agentsExpanded ? (
+                        <>Show less</>
+                      ) : (
+                        <>
+                          Load more <span className="text-faint">({running.length - capacity} more)</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </>
+              );
+            })()
+          )}
+        </BentoCard>
+
         {/* Bookmarked projects */}
         <BentoCard
           title="Bookmarked"
@@ -582,143 +683,6 @@ export function Home() {
             Per-folder tracker + planning agent — also editable in Settings (⌘,). Changes apply
             immediately.
           </p>
-        </BentoCard>
-
-        <BentoCard
-          title="Sessions"
-          className={cfg?.integrations?.swrm ? "" : "md:col-span-2 min-w-0"}
-          loading={sessionsLoading || sessionsFetching}
-          action={
-            <span className="text-[12.5px] text-dim">
-              {(sessions ?? []).filter((s) => isAgentCli(s.cli)).length} agent · {(sessions ?? []).length} session
-              {(sessions ?? []).length === 1 ? "" : "s"}
-            </span>
-          }
-        >
-          {sessionsLoading ? (
-            <ul className="space-y-1.5">
-              {Array.from({ length: 2 }).map((_, i) => (
-                <li key={i} className="flex items-center gap-2 px-0.5">
-                  <Spinner size={11} />
-                  <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            (() => {
-              // All running sessions (agents and plain shells) — compact rows in
-              // columns via CSS multi-column: up to 5 rows per column; "Load
-              // more" reveals the rest. Agents first, then shells.
-              const running = (sessions ?? [])
-                .filter((s) => s.status === "running")
-                .sort((a, b) => Number(isRunningAgent(b)) - Number(isRunningAgent(a)));
-              if (running.length === 0) {
-                return <p className="text-dim text-[14px]">No sessions running.</p>;
-              }
-              const allPaths = projects.map((p) => p.path);
-              const capacity = agentCols * AGENTS_PER_COL;
-              const shown = agentsExpanded ? running : running.slice(0, capacity);
-              // Column-major grid: column 1 fills with AGENTS_PER_COL entries before
-              // column 2 starts, and so on. Rows only grow past that once the list is
-              // expanded beyond the capacity.
-              const rows = Math.max(AGENTS_PER_COL, Math.ceil(shown.length / agentCols));
-              return (
-                <>
-                  <ul
-                    className="grid gap-x-2 gap-y-0.5"
-                    style={{
-                      gridTemplateColumns: `repeat(${agentCols}, minmax(0, 1fr))`,
-                      gridTemplateRows: `repeat(${rows}, auto)`,
-                      gridAutoFlow: "column",
-                    }}
-                  >
-                    {shown.map((s) => {
-                      const project =
-                        projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
-                      // A session outside any project (e.g. root-level worktree cleanup)
-                      // belongs to the configured folder root it lives in; select that root
-                      // in the sidebar (match cwd against known roots, never by stripping a
-                      // path segment — that pointed at ~/code's parent).
-                      const rootOf =
-                        project?.root ??
-                        projects.find((p) => s.cwd === p.root || s.cwd.startsWith(`${p.root}/`))?.root ??
-                        s.cwd;
-                      const goInto = () => {
-                        if (project) selectProject(project);
-                        else selectRoot(rootOf);
-                        setFocusSessionId(s.id);
-                        setFocusTab("sessions");
-                        setMode("focus");
-                      };
-                      return (
-                        <li
-                          key={s.id}
-                          className="break-inside-avoid flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted group py-0.5 min-w-0"
-                        >
-                          {/* Name grows to fill the row but can't be crushed below its
-                              basis: when there isn't room the Go into / Stop buttons wrap
-                              to the next line instead of overlapping the name. */}
-                          <button
-                            className="flex items-center gap-1.5 flex-1 basis-[150px] min-w-0 overflow-hidden text-left rounded-sm hover:text-text transition-colors cursor-pointer"
-                            title={`Go into this session${project ? ` (${project.name})` : ""}${s.goal ? ` — ${s.goal}` : ""}`}
-                            onClick={goInto}
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                s.status === "running" ? "bg-ok" : "bg-dim"
-                              }`}
-                            />
-                            <AgentLogo agent={s.cli} size={14} className="shrink-0" />
-                            <span className="mono text-[12.5px] shrink-0 text-text2 group-hover:text-accent">{s.cli}</span>
-                            <span className="text-faint truncate min-w-0 flex-1 group-hover:text-text2">
-                              {project?.name ?? s.cwd}
-                            </span>
-                          </button>
-                          <span className="flex items-center gap-1 shrink-0 ml-auto">
-                            <button
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-muted hover:text-accent hover:border-accent/40 hover:bg-panel2 transition-colors"
-                              title="Go into this session"
-                              onClick={goInto}
-                            >
-                              <ArrowRight size={12} />
-                              Go into
-                            </button>
-                            {s.status === "running" && (
-                              <button
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-faint hover:text-danger hover:border-danger/40 hover:bg-panel2 transition-colors"
-                                title="Stop this session"
-                                onClick={() => {
-                                  api.killSession(s.id).catch(() => {});
-                                  qc.invalidateQueries({ queryKey: ["sessions"] });
-                                }}
-                              >
-                                <Square size={11} />
-                                Stop
-                              </button>
-                            )}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {running.length > capacity && (
-                    <button
-                      className="mt-2.5 inline-flex items-center gap-1.5 text-[13px] text-accent hover:underline"
-                      onClick={() => setAgentsExpanded((v) => !v)}
-                    >
-                      {agentsExpanded ? (
-                        <>Show less</>
-                      ) : (
-                        <>
-                          Load more <span className="text-faint">({running.length - capacity} more)</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </>
-              );
-            })()
-          )}
         </BentoCard>
 
         {/* Board mini — only shown when the optional swrm integration is on */}

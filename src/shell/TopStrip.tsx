@@ -4,6 +4,7 @@ import { useHarbor } from "@/store";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/tauri";
 import { isRunningAgent } from "@/lib/agents";
+import { NotificationBell } from "@/shell/Notifications";
 
 export function TopStrip() {
   const { setMode, mode, setPaletteOpen, setSettingsOpen } = useHarbor();
@@ -26,7 +27,7 @@ export function TopStrip() {
   );
 
   return (
-    <div className="h-12 flex items-center gap-2 px-3.5 border-b border-border bg-bg/95 backdrop-blur sticky top-0 z-20 min-w-0 overflow-hidden">
+    <div className="h-12 flex items-center gap-2 px-3.5 border-b border-border bg-bg/95 backdrop-blur sticky top-0 z-20 min-w-0 overflow-x-clip">
       <button
         className="flex items-center gap-2 font-bold text-[17px] text-text hover:text-accent transition-colors shrink-0"
         onClick={() => setMode("home")}
@@ -64,6 +65,7 @@ export function TopStrip() {
         <span className="text-[13.5px] text-dim mr-1 hidden min-[480px]:inline">
           {mode === "home" ? "Home" : "Focus"}
         </span>
+        <NotificationBell />
         <button
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-border bg-panel text-[13.5px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
           onClick={() => setSettingsOpen(true)}

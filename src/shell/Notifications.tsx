@@ -1,0 +1,171 @@
+//! In-app notification centre: top-right popups for new notifications and a bell with the history.
+import { useEffect } from "react";
+import { Bell, BellRing, X } from "lucide-react";
+import { useHarbor, type AppNotification } from "@/store";
+import { goIntoSession } from "@/lib/goIntoSession";
+
+const POPUP_MS = 3_000;
+const MAX_POPUPS = 3;
+
+function openNotification(n: AppNotification) {
+  useHarbor.getState().dismissNotificationPopup(n.id);
+  goIntoSession({ id: n.sessionId, cwd: n.cwd });
+}
+
+function timeAgo(at: number): string {
+  const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  return `${Math.floor(seconds / 3600)} h ago`;
+}
+
+function Popup({ n }: { n: AppNotification }) {
+  const dismiss = useHarbor((s) => s.dismissNotificationPopup);
+  return (
+    <div
+      role="alert"
+      className="popup-countdown pointer-events-auto relative overflow-hidden w-[340px] rounded-md border border-warn/60 bg-panel shadow-lg shadow-black/40 px-3 py-2.5 flex items-start gap-2.5"
+    >
+      <BellRing size={16} className="text-warn shrink-0 mt-0.5" />
+      <div className="min-w-0 flex-1">
+        <div className="text-[14px] font-medium text-text">{n.title}</div>
+        <div className="text-[13px] text-muted truncate">{n.body}</div>
+        <button
+          className="mt-1.5 text-[13px] text-accent hover:underline"
+          onClick={() => openNotification(n)}
+          title="Open this session's terminal"
+        >
+          Go into session
+        </button>
+      </div>
+      <button className="text-faint hover:text-text" onClick={() => dismiss(n.id)} title="Dismiss">
+        <X size={13} />
+      </button>
+      {/* Running-out bottom border: closes the popup when it has emptied; hovering pauses it. */}
+      <div
+        className="popup-countdown-bar absolute bottom-0 left-0 h-[3px] w-full bg-warn"
+        style={{ animationDuration: `${POPUP_MS}ms` }}
+        onAnimationEnd={() => dismiss(n.id)}
+      />
+    </div>
+  );
+}
+
+/** Snackbar-style popups, top-right, below the top strip. */
+export function NotificationPopups() {
+  const panelOpen = useHarbor((s) => s.notificationsPanelOpen);
+  const notifications = useHarbor((s) => s.notifications);
+  const popups = notifications.filter((n) => n.popup).slice(0, MAX_POPUPS);
+  if (panelOpen || popups.length === 0) return null;
+  return (
+    <div className="fixed top-14 right-3 z-[70] flex flex-col gap-2 items-end pointer-events-none">
+      {popups.map((n) => (
+        <Popup key={n.id} n={n} />
+      ))}
+    </div>
+  );
+}
+
+function NotificationItem({ n }: { n: AppNotification }) {
+  const discard = useHarbor((s) => s.discardNotification);
+  return (
+    <li className="relative border-b border-border hover:bg-panel2 transition-colors">
+      <button
+        className="w-full text-left pl-4 pr-10 py-3"
+        onClick={() => {
+          useHarbor.getState().setNotificationsPanelOpen(false);
+          openNotification(n);
+        }}
+        title="Open this session's terminal"
+      >
+        <div className="text-[14px] font-medium text-text">{n.title}</div>
+        <div className="text-[13px] text-muted truncate">{n.body}</div>
+        <div className="text-[12px] text-faint mt-0.5">{timeAgo(n.at)}</div>
+      </button>
+      <button
+        className="absolute top-2.5 right-2.5 p-1 rounded-sm text-faint hover:text-text hover:bg-panel"
+        onClick={() => discard(n.id)}
+        title="Discard this notification"
+      >
+        <X size={14} />
+      </button>
+    </li>
+  );
+}
+
+/** Right-hand drawer listing every notification; they only leave by being discarded. */
+export function NotificationPanel() {
+  const open = useHarbor((s) => s.notificationsPanelOpen);
+  const setOpen = useHarbor((s) => s.setNotificationsPanelOpen);
+  const notifications = useHarbor((s) => s.notifications);
+  const discardAll = useHarbor((s) => s.discardAllNotifications);
+  const markRead = useHarbor((s) => s.markNotificationsRead);
+
+  // Everything visible counts as read.
+  useEffect(() => {
+    if (open) markRead();
+  }, [open, notifications.length, markRead]);
+
+  if (!open) return null;
+  return (
+    <aside
+      className="fixed top-12 right-0 bottom-0 w-[380px] max-w-full z-[65] flex flex-col border-l border-border-strong bg-panel shadow-lg shadow-black/40"
+      aria-label="Notifications"
+    >
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-border-strong">
+        <span className="text-[15px] font-semibold text-text">
+          Notifications <span className="text-faint font-normal">({notifications.length})</span>
+        </span>
+        <div className="flex items-center gap-1.5">
+          {notifications.length > 0 && (
+            <button className="btn-ghost !py-1" onClick={discardAll} title="Remove every notification from the list">
+              Discard all
+            </button>
+          )}
+          <button
+            className="p-1.5 rounded-sm text-faint hover:text-text hover:bg-panel2"
+            onClick={() => setOpen(false)}
+            title="Close panel (Esc)"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      </div>
+      {notifications.length === 0 ? (
+        <p className="px-4 py-6 text-[13.5px] text-dim">Nothing here. Agents that need you show up in this list.</p>
+      ) : (
+        <ul className="flex-1 overflow-y-auto">
+          {notifications.map((n) => (
+            <NotificationItem key={n.id} n={n} />
+          ))}
+        </ul>
+      )}
+    </aside>
+  );
+}
+
+/** Bell for the top strip: unread badge, toggles the notification panel. */
+export function NotificationBell() {
+  const open = useHarbor((s) => s.notificationsPanelOpen);
+  const setOpen = useHarbor((s) => s.setNotificationsPanelOpen);
+  const unread = useHarbor((s) => s.notifications.filter((n) => !n.read).length);
+
+  return (
+    <button
+      className={`relative inline-flex items-center px-2.5 py-1.5 rounded-sm border transition-colors ${
+        open
+          ? "border-accent/50 bg-accent-soft text-accent"
+          : "border-border bg-panel text-faint hover:text-text hover:border-border-strong"
+      }`}
+      onClick={() => setOpen(!open)}
+      title="Notifications — agents that need your attention"
+    >
+      <Bell size={15} />
+      {unread > 0 && (
+        <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-warn text-bg text-[11px] font-semibold leading-4 text-center">
+          {unread}
+        </span>
+      )}
+    </button>
+  );
+}
