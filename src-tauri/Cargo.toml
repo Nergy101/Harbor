@@ -19,20 +19,20 @@ tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
-notify = "6"
-toml = "0.8"
-dirs = "5"
+rusqlite = { version = "0.44", features = ["bundled"] }
+notify = "9"
+toml = "1.2"
+dirs = "7"
 uuid = { version = "1", features = ["v4"] }
-keyring = "2"
-reqwest = { version = "0.12", features = ["json", "blocking"] }
+keyring = "4"
+reqwest = { version = "0.13", features = ["json", "blocking"] }
 anyhow = "1"
-thiserror = "1"
+thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 regex = "1"
-portable-pty = "0.8"
+portable-pty = "0.9"
 async-trait = "0.1"
-base64 = "0.21"
+base64 = "0.23"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 
