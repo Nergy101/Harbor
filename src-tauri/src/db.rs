@@ -43,6 +43,9 @@ impl Db {
                 value TEXT NOT NULL
             );",
         )?;
+        // Added after the first release; fails harmlessly when the column already exists.
+        let _ = conn.execute("ALTER TABLE projects ADD COLUMN stacks TEXT", []);
+        let _ = conn.execute("ALTER TABLE projects ADD COLUMN last_change_ts INTEGER", []);
         Ok(Db {
             conn: Mutex::new(conn),
         })
@@ -51,11 +54,11 @@ impl Db {
     pub fn upsert_project(&self, p: &ProjectInfo) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO projects (path,name,root,remote,branch,dirty,ahead,behind,last_commit,last_commit_ts,stack,updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+            "INSERT INTO projects (path,name,root,remote,branch,dirty,ahead,behind,last_commit,last_commit_ts,stack,updated_at,stacks,last_change_ts)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
              ON CONFLICT(path) DO UPDATE SET
                name=?2, root=?3, remote=?4, branch=?5, dirty=?6, ahead=?7, behind=?8,
-               last_commit=?9, last_commit_ts=?10, stack=?11, updated_at=?12",
+               last_commit=?9, last_commit_ts=?10, stack=?11, updated_at=?12, stacks=?13, last_change_ts=?14",
             params![
                 p.path,
                 p.name,
@@ -69,6 +72,8 @@ impl Db {
                 p.last_commit_ts,
                 p.stack,
                 chrono::Utc::now().timestamp(),
+                serde_json::to_string(&p.stacks)?,
+                p.last_change_ts,
             ],
         )?;
         Ok(())
@@ -77,11 +82,14 @@ impl Db {
     pub fn all_projects(&self) -> Result<Vec<ProjectInfo>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT path,name,root,remote,branch,dirty,ahead,behind,last_commit,last_commit_ts,stack FROM projects ORDER BY name",
+            "SELECT path,name,root,remote,branch,dirty,ahead,behind,last_commit,last_commit_ts,stack,stacks,last_change_ts FROM projects ORDER BY name",
         )?;
         let rows = stmt.query_map([], |row| {
+            let path: String = row.get(0)?;
             Ok(ProjectInfo {
-                path: row.get(0)?,
+                // Derived from the folder rather than stored: one tiny file read, never stale.
+                is_worktree: crate::git::is_linked_worktree(std::path::Path::new(&path)),
+                path,
                 name: row.get(1)?,
                 root: row.get(2)?,
                 remote: row.get(3)?,
@@ -92,6 +100,12 @@ impl Db {
                 last_commit: row.get(8)?,
                 last_commit_ts: row.get(9)?,
                 stack: row.get(10)?,
+                // Rows cached before multi-stack support have no list: the UI falls back to `stack`.
+                stacks: row
+                    .get::<_, Option<String>>(11)?
+                    .and_then(|json| serde_json::from_str(&json).ok())
+                    .unwrap_or_default(),
+                last_change_ts: row.get(12)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)

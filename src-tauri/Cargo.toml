@@ -23,6 +23,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 notify = "6"
 toml = "0.8"
 dirs = "5"
+uuid = { version = "1", features = ["v4"] }
 keyring = "2"
 reqwest = { version = "0.12", features = ["json", "blocking"] }
 anyhow = "1"

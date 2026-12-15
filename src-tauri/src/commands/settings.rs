@@ -25,6 +25,26 @@ pub async fn open_in_terminal(path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Show a folder in the system file manager (Finder / Explorer / the desktop's default).
+#[tauri::command]
+pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
+    if !std::path::Path::new(&path).is_dir() {
+        return Err(format!("not a directory: {path}"));
+    }
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(&path)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("{opener}: {e}"))
+}
+
 #[tauri::command]
 pub async fn open_in_editor(path: String, editor: Option<String>) -> Result<(), String> {
     let editor = editor.unwrap_or_else(|| "code".to_string());

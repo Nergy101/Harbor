@@ -8,6 +8,9 @@ use std::process::Command;
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectInfo {
     pub path: String,
+    /// A linked git worktree (its `.git` is a file pointing into the main repo), not a main checkout.
+    #[serde(default)]
+    pub is_worktree: bool,
     pub name: String,
     pub root: String,
     pub remote: Option<String>,
@@ -17,7 +20,12 @@ pub struct ProjectInfo {
     pub behind: i64,
     pub last_commit: Option<String>,
     pub last_commit_ts: Option<i64>,
+    /// Unix seconds of the latest change: the last commit or the newest uncommitted file, whichever is later.
+    pub last_change_ts: Option<i64>,
+    /// Primary (headline) stack.
     pub stack: Option<String>,
+    /// Every technology found, primary first (Tauri, React, Vite, Rust, …).
+    pub stacks: Vec<String>,
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
@@ -44,6 +52,10 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
 pub fn detect_stack(dir: &Path) -> Option<String> {
     // --- Deno (before node: a deno project may also have a package.json) -------
     if dir.join("deno.json").exists() || dir.join("deno.jsonc").exists() {
+        // Fresh is a frontend framework on Deno: it outranks the bare runtime.
+        if crate::stacks::uses_fresh(dir) {
+            return Some("Fresh".into());
+        }
         return Some("Deno".into());
     }
 
@@ -276,7 +288,7 @@ pub fn detect_stack(dir: &Path) -> Option<String> {
 }
 
 /// Find `.csproj` files under `dir` (shallow, skipping build dirs).
-fn csproj_files(dir: &Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn csproj_files(dir: &Path) -> Vec<std::path::PathBuf> {
     fn walk(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
         if depth > 3 {
             return;
@@ -400,6 +412,35 @@ fn detect_dotnet(dir: &Path) -> Option<String> {
     Some(kinds[0].to_string())
 }
 
+/// Most files whose modification time is looked at when a project has uncommitted changes.
+const MAX_CHANGED_FILES_STATED: usize = 300;
+
+/// Newest modification time (unix seconds) among the uncommitted files in `path`; None when clean.
+fn newest_uncommitted_change(path: &Path) -> Option<i64> {
+    // Not through `git()`: it trims the output, which would eat the leading space of the first status entry.
+    let out = Command::new("git")
+        .args(["status", "--porcelain", "-z"])
+        .current_dir(path)
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter(|entry| entry.len() > 3)
+        .take(MAX_CHANGED_FILES_STATED)
+        .filter_map(|entry| std::fs::metadata(path.join(&entry[3..])).ok()?.modified().ok())
+        .filter_map(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since_epoch| since_epoch.as_secs() as i64)
+        .max()
+}
+
+/// A linked worktree has a `.git` *file* ("gitdir: <repo>/.git/worktrees/<name>"); submodules point into
+/// `.git/modules/` instead and are not worktrees.
+pub(crate) fn is_linked_worktree(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(".git"))
+        .map(|pointer| pointer.contains("/worktrees/"))
+        .unwrap_or(false)
+}
+
 pub fn scan_project(path: &Path, root: &Path) -> Result<ProjectInfo> {
     let name = path
         .file_name()
@@ -435,9 +476,16 @@ pub fn scan_project(path: &Path, root: &Path) -> Result<ProjectInfo> {
         .ok()
         .and_then(|s| s.parse().ok());
 
+    let last_change_ts = [last_commit_ts, newest_uncommitted_change(path)]
+        .into_iter()
+        .flatten()
+        .max();
+
     let stack = detect_stack(path);
+    let stacks = crate::stacks::detect_stacks(path);
 
     Ok(ProjectInfo {
+        is_worktree: is_linked_worktree(path),
         path: path.display().to_string(),
         name,
         root: root.display().to_string(),
@@ -448,7 +496,9 @@ pub fn scan_project(path: &Path, root: &Path) -> Result<ProjectInfo> {
         behind,
         last_commit,
         last_commit_ts,
+        last_change_ts,
         stack,
+        stacks,
     })
 }
 
@@ -988,5 +1038,49 @@ mod parse_tests {
     fn unified_diff_without_hunks_is_empty() {
         let d = parse_unified("diff --git a/f b/f\n", "f.ts");
         assert!(d.hunks.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod change_time_tests {
+    use super::*;
+
+    fn repo() -> PathBuf {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "harbor-change-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap();
+        dir
+    }
+
+    #[test]
+    fn linked_worktrees_are_told_apart_from_main_checkouts() {
+        let main = repo();
+        Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-qm", "x"]).current_dir(&main).status().unwrap();
+        let linked = main.with_extension("wt");
+        let _ = std::fs::remove_dir_all(&linked);
+        Command::new("git").args(["worktree", "add", "-q", linked.to_str().unwrap(), "-b", "side"]).current_dir(&main).status().unwrap();
+        assert!(!is_linked_worktree(&main));
+        assert!(is_linked_worktree(&linked));
+    }
+
+    #[test]
+    fn clean_repo_has_no_uncommitted_change() {
+        assert_eq!(newest_uncommitted_change(&repo()), None);
+    }
+
+    #[test]
+    fn untracked_file_counts_as_a_recent_change() {
+        let dir = repo();
+        std::fs::write(dir.join("new.txt"), "hi").unwrap();
+        let ts = newest_uncommitted_change(&dir).expect("a change");
+        let now = chrono::Utc::now().timestamp();
+        assert!((now - ts).abs() < 60, "ts {ts} vs now {now}");
     }
 }

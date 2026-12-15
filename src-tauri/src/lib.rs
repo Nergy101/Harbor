@@ -5,16 +5,21 @@ use std::time::Duration;
 
 use tauri::{Emitter, Manager};
 
+pub mod activity;
 pub mod adapters;
 pub mod begin_work;
 pub mod commands;
 pub mod config;
 pub mod db;
+pub mod foreground;
 pub mod git;
 pub mod indexer;
+pub mod conversations;
 pub mod pathcomplete;
 pub mod procs;
 pub mod prs;
+pub mod stacks;
+pub mod summarize;
 
 use commands::AppState;
 
@@ -172,7 +177,10 @@ pub fn run() {
             commands::sessions::kill_session,
             commands::sessions::session_history,
             commands::sessions::resume_session,
+            commands::sessions::resume_conversation,
+            commands::sessions::summarize_terminal,
             commands::settings::open_in_terminal,
+            commands::settings::reveal_in_file_manager,
             commands::settings::open_in_editor,
             commands::settings::get_config_text,
             commands::settings::save_config_text,

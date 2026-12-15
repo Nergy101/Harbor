@@ -6,7 +6,7 @@ use super::{
     common::{agent_mode_args, record_history, summarize_goal, HistoryEntry},
     AppState,
 };
-use crate::{config, procs};
+use crate::{config, conversations, procs, summarize};
 
 #[tauri::command]
 pub async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<procs::AgentSession>, String> {
@@ -36,11 +36,54 @@ pub async fn spawn_agent(
         v
     };
     let _ = &mut args;
+    // A fresh Claude conversation gets a known id, so restoring this session resumes exactly it.
+    let conversation_id = conversations::can_pin(&cli, &args).then(conversations::new_id);
+    if let Some(id) = &conversation_id {
+        args.extend(conversations::pin_args(id));
+    }
     record_history(&state.db, &cli, &cwd, goal.as_deref());
-    state
+    let session = state
         .procs
         .spawn_with_goal(app, &cli, &cwd, &args, goal)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    state.procs.set_conversation_id(session, conversation_id);
+    Ok(session)
+}
+
+/// A short summary (`kind`: "question" or "title") of a terminal screen, written by `cli` run headlessly.
+#[tauri::command]
+pub async fn summarize_terminal(cli: String, kind: String, screen: String) -> Result<String, String> {
+    let kind = summarize::Kind::parse(&kind).ok_or_else(|| format!("unknown summary kind: {kind}"))?;
+    tokio::task::spawn_blocking(move || summarize::summarize(&cli, kind, &screen))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Bring back one specific Claude conversation (`claude --resume <id>`). Fails when that
+/// conversation has no transcript (nothing was said in it), so the caller can start fresh instead.
+#[tauri::command]
+pub async fn resume_conversation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cli: String,
+    cwd: String,
+    conversation_id: String,
+) -> Result<u64, String> {
+    if !conversations::is_claude(&cli) || !conversations::can_resume(&cwd, &conversation_id) {
+        return Err("no conversation to resume".into());
+    }
+    let cfg = config::load_config().unwrap_or_default();
+    let resume = conversations::resume_args(&conversation_id);
+    let mut args = agent_mode_args(&cfg, &cli, &resume);
+    args.extend(resume);
+    let goal = Some(format!("resumed {cli}"));
+    record_history(&state.db, &cli, &cwd, goal.as_deref());
+    let session = state
+        .procs
+        .spawn_with_goal(app, &cli, &cwd, &args, goal)
+        .map_err(|e| e.to_string())?;
+    state.procs.set_conversation_id(session, Some(conversation_id));
+    Ok(session)
 }
 
 #[tauri::command]
@@ -171,6 +214,9 @@ pub struct SavedSession {
     pub cwd: String,
     pub goal: Option<String>,
     pub started_at: i64,
+    /// Pinned Claude conversation, if any (sessions saved by older versions have none).
+    #[serde(default)]
+    pub conversation_id: Option<String>,
 }
 
 #[tauri::command]

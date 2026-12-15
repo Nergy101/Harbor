@@ -78,8 +78,15 @@ pub fn complete(typed: &str, base: Option<&Path>, dirs_only: bool) -> Vec<PathCo
 mod tests {
     use super::*;
 
+    /// A fresh folder per call: tests run in parallel and must not share (or delete) each other's files.
     fn fixture() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("harbor-pathcomplete-{}", std::process::id()));
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "harbor-pathcomplete-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         for sub in ["src", "scripts", ".git"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();

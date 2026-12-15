@@ -19,9 +19,12 @@ pub struct AgentSession {
     pub status: SessionStatus,
     /// Goal the session was started with (e.g. the planning prompt), if any.
     pub goal: Option<String>,
-    /// Unix time in milliseconds of the last PTY output (the spawn time until the first chunk).
+    /// Unix time in milliseconds of the last *visible* PTY output (the spawn time until the first one);
+    /// cursor blinks and other invisible redraws don't count.
     /// The UI derives working / idle / needs-attention from how long ago this was.
     pub last_output_at: i64,
+    /// The Claude conversation this session is pinned to (`claude --resume <id>` brings it back).
+    pub conversation_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -167,7 +170,7 @@ fn account_shell() -> Option<String> {
 }
 
 /// Swap the default-shell placeholder for the user's shell; any other command is untouched.
-fn resolve_command(cli: &str) -> String {
+pub fn resolve_command(cli: &str) -> String {
     if cli == SHELL_PLACEHOLDER {
         user_shell().to_string()
     } else {
@@ -196,6 +199,40 @@ struct SessionHandle {
     goal: Option<String>,
     /// Updated by the output reader thread on every chunk (unix ms).
     last_output_at: Arc<AtomicI64>,
+    conversation_id: Option<String>,
+    /// Last look at what runs in the foreground of a shell session (see [`SessionHandle::running_agent`]).
+    foreground_probe: Mutex<ForegroundProbe>,
+}
+
+/// How long a foreground check stays valid: the UI polls often, `ps` should not run on every poll.
+const FOREGROUND_CHECK_TTL: std::time::Duration = std::time::Duration::from_millis(1500);
+
+#[derive(Default)]
+struct ForegroundProbe {
+    at: Option<std::time::Instant>,
+    agent: Option<&'static str>,
+}
+
+impl SessionHandle {
+    /// For a plain shell: the agent CLI currently running in its foreground (e.g. you typed `claude`).
+    /// Sessions started as an agent never report one, and neither does an idle shell prompt.
+    fn running_agent(&self) -> Option<&'static str> {
+        if crate::foreground::is_agent_cli(&self.cli) {
+            return None;
+        }
+        let mut probe = self.foreground_probe.lock().unwrap();
+        if probe.at.is_some_and(|at| at.elapsed() < FOREGROUND_CHECK_TTL) {
+            return probe.agent;
+        }
+        let shell_pid = self.child.process_id().map(|p| p as i32);
+        probe.agent = self
+            .master
+            .process_group_leader()
+            .filter(|leader| Some(*leader) != shell_pid)
+            .and_then(crate::foreground::foreground_agent);
+        probe.at = Some(std::time::Instant::now());
+        probe.agent
+    }
 }
 
 impl Procs {
@@ -221,13 +258,15 @@ impl Procs {
             .iter()
             .map(|(id, h)| AgentSession {
                 id: *id,
-                cli: h.cli.clone(),
+                // A shell that is running an agent counts as that agent's session.
+                cli: h.running_agent().map_or_else(|| h.cli.clone(), String::from),
                 cwd: h.cwd.clone(),
                 pid: h.child.process_id(),
                 started_at: h.started_at,
                 status: *h.status.lock().unwrap(),
                 goal: h.goal.clone(),
                 last_output_at: h.last_output_at.load(Ordering::Relaxed),
+                conversation_id: h.conversation_id.clone(),
             })
             .collect()
     }
@@ -288,14 +327,18 @@ impl Procs {
             let out = out.clone();
             let last_output_at = last_output_at.clone();
             std::thread::spawn(move || {
+                let mut visible_output = crate::activity::VisibleOutput::default();
                 let mut buf = [0u8; 8192];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
                             let bytes = buf[..n].to_vec();
-                            last_output_at
-                                .store(chrono::Utc::now().timestamp_millis(), Ordering::Relaxed);
+                            // Only visible output counts: a blinking cursor is not the agent doing something.
+                            if visible_output.feed(&bytes) {
+                                last_output_at
+                                    .store(chrono::Utc::now().timestamp_millis(), Ordering::Relaxed);
+                            }
                             let seq = out.lock().unwrap().push(bytes.clone());
                             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
                             // `{seq, b64}`: seq lets a re-attaching terminal skip
@@ -325,6 +368,8 @@ impl Procs {
             started_at,
             goal,
             last_output_at,
+            conversation_id: None,
+            foreground_probe: Mutex::new(ForegroundProbe::default()),
         };
         self.sessions.lock().unwrap().insert(id, handle);
         Ok(id)
@@ -357,6 +402,13 @@ impl Procs {
             h.goal = goal;
         }
         Ok(())
+    }
+
+    /// Remember which conversation a session runs, so a restart can resume exactly it.
+    pub fn set_conversation_id(&self, id: u64, conversation_id: Option<String>) {
+        if let Some(h) = self.sessions.lock().unwrap().get_mut(&id) {
+            h.conversation_id = conversation_id;
+        }
     }
 
     pub fn write(&self, id: u64, data: &str) -> Result<()> {

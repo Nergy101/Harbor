@@ -27,6 +27,7 @@ fn db_kv_and_project_round_trip() {
 
     // Project cache: upsert, list, prune.
     let p = ProjectInfo {
+        is_worktree: false,
         path: "/tmp/harbor-smoke-repo".into(),
         name: "smoke-repo".into(),
         root: "/tmp".into(),
@@ -37,7 +38,9 @@ fn db_kv_and_project_round_trip() {
         behind: 0,
         last_commit: None,
         last_commit_ts: None,
+        last_change_ts: None,
         stack: Some("Rust".into()),
+        stacks: vec!["Rust".into()],
     };
     db.upsert_project(&p).unwrap();
     let all = db.all_projects().unwrap();
@@ -135,4 +138,50 @@ async fn pty_session_round_trip() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("session still running after kill");
+}
+
+/// Typing an agent's name in a plain shell turns that session into the agent's session (and back).
+#[tokio::test(flavor = "multi_thread")]
+async fn shell_running_an_agent_becomes_that_agent() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = std::env::temp_dir().join(format!("harbor-fg-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fake_agent = dir.join("claude");
+    std::fs::write(&fake_agent, "#!/bin/sh\nsleep 4\n").unwrap();
+    std::fs::set_permissions(&fake_agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let app = tauri::test::mock_app();
+    let procs = Arc::new(Procs::new());
+    // A plain interactive shell (not an agent).
+    let id = procs
+        .spawn_with_goal(app.handle().clone(), "sh", dir.to_str().unwrap(), &[], None)
+        .expect("spawn shell");
+    let cli_of = |procs: &Procs| procs.list().into_iter().find(|s| s.id == id).map(|s| s.cli);
+
+    assert_eq!(cli_of(&procs).as_deref(), Some("sh"));
+    procs.write(id, &format!("{}\n", fake_agent.display())).unwrap();
+
+    let mut became_agent = false;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        if cli_of(&procs).as_deref() == Some("claude") {
+            became_agent = true;
+            break;
+        }
+    }
+    assert!(became_agent, "shell running claude should be listed as claude");
+
+    // Once the agent exits the shell is just a shell again.
+    let mut back_to_shell = false;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        if cli_of(&procs).as_deref() == Some("sh") {
+            back_to_shell = true;
+            break;
+        }
+    }
+    assert!(back_to_shell, "after the agent exits the session is a shell again");
+    procs.kill(id).ok();
+    let _ = std::fs::remove_dir_all(&dir);
 }
