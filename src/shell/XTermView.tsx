@@ -90,9 +90,15 @@ export interface XTermViewProps {
   /** Called when the user asks to search in this terminal (⌘F); the parent may
    * show its own search bar. When omitted, a built-in inline bar is used. */
   onSearchRequest?: () => void;
+  /** Whether this terminal is the one on screen. Becoming active gives it keyboard focus,
+   * so Tab (path completion) and typing reach the shell instead of the tab button you clicked. */
+  active?: boolean;
 }
 
-export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: XTermViewProps) {
+/** After the tab switch has re-fitted the terminal (Sessions dispatches a resize after 60 ms). */
+const FOCUS_AFTER_SWITCH_MS = 100;
+
+export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited, active = true }: XTermViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const sessionRef = useRef<number | null>(null);
@@ -103,6 +109,12 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited }: X
   const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<SearchAddon | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(() => termRef.current?.focus(), FOCUS_AFTER_SWITCH_MS);
+    return () => clearTimeout(timer);
+  }, [active]);
 
   // Re-theme the terminal when the app theme switches.
   useEffect(() => {

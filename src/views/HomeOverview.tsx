@@ -1,5 +1,6 @@
 //! Home → Overview cards (no sub-tabs — each section is its own card):
 //!   Overview (stat tiles) · Needs attention · Recent activity · Worktrees · Stacks
+import { timeAgo } from "@/lib/time";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,14 +20,6 @@ import { useHarbor } from "@/store";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { agentForProject, isAgentCli } from "@/lib/agents";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
-
-function timeAgo(ts: number): string {
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
 
 const STACK_COLORS = [
   "#22d3ee", // cyan

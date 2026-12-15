@@ -2,7 +2,7 @@
 //! Sections: Bookmarked → Folders (per-root tracker/agent config) → Agents → Board → Stats.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, GitBranch, Star, Zap, Settings2 } from "lucide-react";
+import { ChevronRight, Star, Zap, Settings2 } from "lucide-react";
 import { api, type AgentSession, type ProjectInfo, type RootConfig } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
@@ -12,6 +12,7 @@ import { HomeQuickActions } from "@/views/HomeQuickActions";
 import { HomeWorktrees } from "@/views/HomeWorktrees";
 import { HomePrs } from "@/views/HomePrs";
 import { AgentLogo } from "@/shell/AgentLogo";
+import { ProjectRow } from "@/views/HomeProjectRow";
 import { HomeSessionRow, SessionCounts } from "@/views/HomeSessionRow";
 import { StopAllButton } from "@/views/HomeStopAll";
 import { goIntoSession } from "@/lib/goIntoSession";
@@ -56,69 +57,6 @@ const AGENTS_PER_COL = 5;
 
 const selectCls =
   "bg-panel2 border border-border rounded-sm text-[13px] text-muted px-2 py-1 hover:border-border-strong outline-none";
-
-function ProjectRow({
-  p,
-  agent,
-  bookmarked,
-  onToggleBookmark,
-  onOpen,
-  onStartAgent,
-}: {
-  p: ProjectInfo;
-  agent: string | null;
-  bookmarked: boolean;
-  onToggleBookmark: () => void;
-  onOpen: () => void;
-  /** Start a new agent session (the project's configured agent) and jump into its tab. */
-  onStartAgent?: () => void;
-}) {
-  return (
-    <div className="flex items-center gap-1.5 group min-w-0">
-      <button
-        className="p-1.5 rounded-sm text-faint hover:text-warn hover:bg-panel2 transition-colors shrink-0"
-        title={bookmarked ? "Remove bookmark — drops it from the Bookmarked card" : "Bookmark project — pins it to the Bookmarked card"}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleBookmark();
-        }}
-      >
-        <Star size={14} className={bookmarked ? "fill-warn text-warn" : ""} />
-      </button>
-      <button
-        className="group/name flex items-center gap-2.5 flex-1 min-w-0 min-h-[42px] text-left px-2.5 py-2 rounded-sm bg-panel2/30 border border-border/70 hover:bg-panel2 hover:border-border-strong transition-colors"
-        onClick={onOpen}
-      >
-        {onStartAgent ? (
-          <span
-            role="button"
-            tabIndex={-1}
-            className="shrink-0 inline-flex items-center justify-center p-1 rounded-md bg-accent-soft border border-accent/40 text-accent hover:bg-accent hover:text-bg hover:border-accent active:translate-y-px transition-colors cursor-pointer"
-            title={`New ${agent ?? "agent"} session in ${p.name} — click to start it now`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onStartAgent();
-            }}
-          >
-            <AgentLogo agent={agent} size={14} className="shrink-0" />
-          </span>
-        ) : (
-          <AgentLogo agent={agent} size={16} className="shrink-0" />
-        )}
-        {/* The name is its own click target (opens the project) — underline it
-            on hover so it's clear the name and the agent button are separate. */}
-        <span className="text-[14.5px] text-text2 truncate group-hover/name:underline underline-offset-2 decoration-accent/70">
-          {p.name}
-        </span>
-        {p.dirty && <span className="w-2 h-2 rounded-full bg-warn shrink-0" />}
-        <span className="mono text-[12.5px] text-faint truncate flex items-center gap-1 ml-auto">
-          <GitBranch size={12} />
-          {p.branch ?? "—"}
-        </span>
-      </button>
-    </div>
-  );
-}
 
 /** Extra CLI args for the folder's planning agent (commits on Enter/blur). */
 function ArgsInput({

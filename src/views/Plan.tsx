@@ -4,10 +4,12 @@
 //!     worktree + gathers context, then optionally starts the planning agent.
 //!  2. Free-text prompt → spawns the root's configured agent CLI in planning
 //!     mode and opens Sessions.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles, Ticket, Play, Loader2, GitBranch } from "lucide-react";
 import { api, type BeginWorkResult, type TicketResult } from "@/lib/tauri";
+import { PathSuggestions } from "@/shell/PathSuggestions";
+import { usePathCompletion } from "@/shell/usePathCompletion";
 import { useHarbor } from "@/store";
 import { AgentLogo } from "@/shell/AgentLogo";
 
@@ -25,6 +27,8 @@ export function Plan() {
   const [mode, setMode] = useState<Mode>("ticket");
   const [ticket, setTicket] = useState("");
   const [prompt, setPrompt] = useState("");
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const promptCompletion = usePathCompletion({ value: prompt, setValue: setPrompt, base: selectedProject?.path });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ticketResult, setTicketResult] = useState<BeginWorkResult | null>(null);
@@ -324,7 +328,9 @@ export function Plan() {
           <label className="block text-[12.5px] uppercase tracking-[0.07em] text-faint font-semibold">
             What do you want to plan?
           </label>
+          <div className="relative">
           <textarea
+            ref={promptRef}
             autoFocus
             value={prompt}
             onChange={(e) => {
@@ -332,16 +338,19 @@ export function Plan() {
               setError(null);
             }}
             onKeyDown={(e) => {
+              promptCompletion.onKeyDown(e);
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !busy) onPromptSubmit();
             }}
             rows={5}
             placeholder="e.g. Add a dark-mode toggle to the settings page and persist the choice…"
             className="w-full bg-input border border-border rounded-sm px-2.5 py-2 text-[14.5px] text-text outline-none focus:border-accent/50 resize-y leading-relaxed"
           />
+          <PathSuggestions suggestions={promptCompletion.suggestions} onPick={(item) => promptCompletion.pick(promptRef.current, item)} />
+          </div>
           <div className="flex items-center justify-between">
             <p className="text-[12.5px] text-dim">
               Starts <span className="mono">{agent}</span> in planning mode (read-only suggestions,
-              no edits). <span className="mono">⌘↵</span> to send.
+              no edits). <span className="mono">⌘↵</span> to send · <span className="mono">Tab</span> completes paths.
             </p>
             <button
               className="btn-primary inline-flex items-center gap-1.5 disabled:opacity-50"

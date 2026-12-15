@@ -30,6 +30,22 @@ function placeHint(el: HTMLElement): Hint {
   };
 }
 
+/** One line is plain text; several lines render the first as a title and the rest as details. */
+function HintText({ text }: { text: string }) {
+  const [title, ...details] = text.split("\n");
+  if (details.length === 0) return <>{title}</>;
+  return (
+    <>
+      <div className="font-semibold text-text mb-0.5">{title}</div>
+      {details.map((line, i) => (
+        <div key={i} className="text-muted break-words">
+          {line}
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function HintLayer() {
   const [hint, setHint] = useState<Hint | null>(null);
   const timer = useRef<number>();
@@ -72,7 +88,7 @@ export function HintLayer() {
         transform: hint.below ? "translateX(-50%)" : "translate(-50%, -100%)",
       }}
     >
-      {hint.text}
+      <HintText text={hint.text} />
     </div>
   );
 }

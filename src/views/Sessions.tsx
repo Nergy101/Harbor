@@ -534,7 +534,7 @@ export function Sessions() {
               className={t.id === active?.id ? "h-full w-full" : "hidden"}
               aria-hidden={t.id !== active?.id}
             >
-              <XTermView sessionId={t.id} />
+              <XTermView sessionId={t.id} active={t.id === active?.id} />
             </div>
           ))}
         {!active && (

@@ -1,4 +1,5 @@
 //! Right context panel — project, sessions inspector, git actions, worktrees.
+import { timeAgo } from "@/lib/time";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHarbor } from "@/store";
@@ -20,14 +21,6 @@ import {
   TerminalSquare,
   Trash2,
 } from "lucide-react";
-
-function timeAgo(ts: number): string {
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
 
 function SessionCards({
   sessions,

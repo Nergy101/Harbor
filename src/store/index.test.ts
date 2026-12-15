@@ -14,7 +14,6 @@ beforeEach(() => {
     planSessions: {},
     toasts: [],
     attentionSessionIds: {},
-    sessionActivity: {},
   });
 });
 

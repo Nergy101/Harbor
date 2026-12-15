@@ -12,6 +12,7 @@ pub mod config;
 pub mod db;
 pub mod git;
 pub mod indexer;
+pub mod pathcomplete;
 pub mod procs;
 pub mod prs;
 
@@ -178,6 +179,7 @@ pub fn run() {
             commands::settings::get_config,
             commands::settings::set_root,
             commands::settings::remove_root,
+            commands::paths::complete_path,
             commands::boards::list_boards,
             commands::settings::set_integration,
             commands::boards::fetch_ticket,

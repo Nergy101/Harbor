@@ -55,6 +55,13 @@ export interface AgentSession {
   last_output_at: number;
 }
 
+export interface PathCompletion {
+  name: string;
+  /** Full replacement for the typed path (directories end in "/"). */
+  completion: string;
+  is_dir: boolean;
+}
+
 export interface DiffFile {
   path: string;
   old_path: string | null;
@@ -326,6 +333,8 @@ export const api = {
     }),
   getBookmarks: () => invoke<string[]>("get_bookmarks"),
   setBookmarks: (paths: string[]) => invoke<void>("set_bookmarks", { paths }),
+  completePath: (typed: string, base: string | null, dirsOnly: boolean) =>
+    invoke<PathCompletion[]>("complete_path", { typed, base, dirsOnly }),
   getSavedSessions: () => invoke<SavedSession[]>("get_saved_sessions"),
   setSavedSessions: (sessions: SavedSession[]) =>
     invoke<void>("set_saved_sessions", { sessions }),

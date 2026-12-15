@@ -22,7 +22,7 @@
     @apply inline-flex items-center gap-1.5 border border-border bg-panel text-muted rounded-full px-2.5 py-1 text-[11px];
   }
   .hint-popover {
-    @apply fixed z-[1000] max-w-[260px] pointer-events-none rounded-md border border-border-strong bg-panel2 text-text2 text-[12.5px] leading-snug px-2.5 py-1.5;
+    @apply fixed z-[1000] max-w-[340px] pointer-events-none rounded-md border border-border-strong bg-panel2 text-text2 text-[12.5px] leading-snug px-2.5 py-1.5;
     box-shadow: var(--shadow-overlay);
   }
   .chip-accent {
