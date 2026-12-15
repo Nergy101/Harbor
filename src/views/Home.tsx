@@ -575,11 +575,14 @@ export function Home() {
                       return (
                         <li
                           key={s.id}
-                          className="break-inside-avoid flex items-center gap-1.5 text-[13px] text-muted group py-0.5 min-w-0"
+                          className="break-inside-avoid flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted group py-0.5 min-w-0"
                         >
+                          {/* Name grows to fill the row but can't be crushed below its
+                              basis: when there isn't room the Go into / Stop buttons wrap
+                              to the next line instead of overlapping the name. */}
                           <button
-                            className="flex items-center gap-1.5 min-w-0 text-left flex-1 rounded-sm hover:text-text transition-colors cursor-pointer"
-                            title={`Go into this session${project ? ` (${project.name})` : ""}`}
+                            className="flex items-center gap-1.5 flex-1 basis-[150px] min-w-0 overflow-hidden text-left rounded-sm hover:text-text transition-colors cursor-pointer"
+                            title={`Go into this session${project ? ` (${project.name})` : ""}${s.goal ? ` — ${s.goal}` : ""}`}
                             onClick={goInto}
                           >
                             <span
@@ -589,11 +592,11 @@ export function Home() {
                             />
                             <AgentLogo agent={s.cli} size={14} className="shrink-0" />
                             <span className="mono text-[12.5px] shrink-0 text-text2 group-hover:text-accent">{s.cli}</span>
-                            <span className="text-faint truncate min-w-0 group-hover:text-text2">
+                            <span className="text-faint truncate min-w-0 flex-1 group-hover:text-text2">
                               {project?.name ?? s.cwd}
                             </span>
                           </button>
-                          <span className="flex items-center gap-1 shrink-0">
+                          <span className="flex items-center gap-1 shrink-0 ml-auto">
                             <button
                               className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-border text-[12px] text-muted hover:text-accent hover:border-accent/40 hover:bg-panel2 transition-colors"
                               title="Go into this session"
