@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::atomic::AtomicI64;
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Runtime};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AgentSession {
@@ -233,13 +233,13 @@ impl Procs {
     }
 
     #[allow(dead_code)]
-    pub fn spawn(&self, app: AppHandle, cli: &str, cwd: &str, args: &[String]) -> Result<u64> {
+    pub fn spawn<R: Runtime>(&self, app: AppHandle<R>, cli: &str, cwd: &str, args: &[String]) -> Result<u64> {
         self.spawn_with_goal(app, cli, cwd, args, None)
     }
 
-    pub fn spawn_with_goal(
+    pub fn spawn_with_goal<R: Runtime>(
         &self,
-        app: AppHandle,
+        app: AppHandle<R>,
         cli: &str,
         cwd: &str,
         args: &[String],
