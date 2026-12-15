@@ -27,7 +27,7 @@ fn basename(token: &str) -> String {
     let name = Path::new(token).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     // Scripts: "index.js", "codex.mjs" — compare without the extension.
     match name.rsplit_once('.') {
-        Some((stem, ext)) if matches!(ext, "js" | "mjs" | "cjs" | "py" | "ts") => stem.to_string(),
+        Some((stem, "js" | "mjs" | "cjs" | "py" | "ts")) => stem.to_string(),
         _ => name,
     }
 }

@@ -992,7 +992,7 @@ mod parse_tests {
 
     #[test]
     fn numstat_plain_files() {
-        let out = "3\t1\tsrc/a.ts\04\t0\tsrc/b.ts\0";
+        let out = "3\t1\tsrc/a.ts\x004\t0\tsrc/b.ts\0";
         let r = parse_numstat(out);
         assert_eq!(r.len(), 2);
         assert_eq!(r[0], (None, "src/a.ts".to_string(), 3, 1));
@@ -1002,7 +1002,7 @@ mod parse_tests {
     #[test]
     fn numstat_binary_and_rename() {
         // binary file shows "-" for add/del; rename has empty path then old/new.
-        let out = "-\t-\timg.png\01\t2\t\0old.ts\0new.ts\0";
+        let out = "-\t-\timg.png\x001\t2\t\0old.ts\0new.ts\0";
         let r = parse_numstat(out);
         assert_eq!(r.len(), 2);
         assert_eq!(r[0], (None, "img.png".to_string(), 0, 0));
