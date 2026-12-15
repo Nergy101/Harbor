@@ -60,7 +60,7 @@ function ProjectRow({
   onOpen,
 }: {
   p: ProjectInfo;
-  agent: string;
+  agent: string | null;
   bookmarked: boolean;
   onToggleBookmark: () => void;
   onOpen: () => void;
@@ -304,7 +304,7 @@ export function Home() {
                             title={`Open a shell session in ${abs}`}
                             onClick={() => openRootSession(abs)}
                           >
-                            <AgentLogo agent={agentForRoot(cfg, abs)} size={16} className="shrink-0" />
+                            <AgentLogo agent={cfg ? agentForRoot(cfg, abs) : null} size={16} className="shrink-0" />
                             <span className="mono text-[14.5px] text-text2 truncate">{label}</span>
                             <span className="ml-auto text-[12px] text-faint shrink-0">folder</span>
                           </button>
@@ -327,7 +327,7 @@ export function Home() {
                       <ProjectRow
                         key={p.path}
                         p={p}
-                        agent={agentForProject(cfg, p)}
+                        agent={cfg ? agentForProject(cfg, p) : null}
                         bookmarked
                         onToggleBookmark={() => onToggleBookmark(p.path)}
                         onOpen={() => selectProject(p)}
@@ -393,7 +393,7 @@ export function Home() {
                       title={`Open a shell session in ${abs}`}
                       onClick={() => openRootSession(abs)}
                     >
-                      <AgentLogo agent={agentForRoot(cfg, abs)} size={14} className="shrink-0" />
+                      <AgentLogo agent={cfg ? agentForRoot(cfg, abs) : null} size={14} className="shrink-0" />
                       <span className="mono truncate">{label}</span>
                     </button>
                     <button
@@ -425,7 +425,7 @@ export function Home() {
                           size={14}
                           className={`text-faint transition-transform ${open ? "rotate-90" : ""}`}
                         />
-                        <AgentLogo agent={agentForRoot(cfg, abs)} size={16} className="shrink-0" />
+                        <AgentLogo agent={cfg ? agentForRoot(cfg, abs) : null} size={16} className="shrink-0" />
                         <span className="mono text-[14.5px] text-text2 truncate">{key}</span>
                         <span className="text-faint text-[13px]">
                           {list.length} {list.length === 1 ? "project" : "projects"}
@@ -487,7 +487,7 @@ export function Home() {
                               <ProjectRow
                                 key={p.path}
                                 p={p}
-                                agent={agentForProject(cfg, p)}
+                                agent={cfg ? agentForProject(cfg, p) : null}
                                 bookmarked={bookmarks.includes(p.path)}
                                 onToggleBookmark={() => onToggleBookmark(p.path)}
                                 onOpen={() => selectProject(p)}

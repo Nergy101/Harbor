@@ -16,6 +16,30 @@ export interface AgentLogoProps {
   className?: string;
 }
 
+/** Fixed-size, non-shrinking wrapper: a logo must never be squished by flex
+ *  siblings (which distorted the mark when a row was tight). */
+function Wrap({
+  size,
+  className,
+  title,
+  children,
+}: {
+  size: number;
+  className?: string;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center ${className ?? ""}`}
+      style={{ width: size, height: size }}
+      title={title}
+    >
+      {children}
+    </span>
+  );
+}
+
 function MistralLogo({ size = 14 }: { size?: number }) {
   return (
     <svg
@@ -69,6 +93,7 @@ function ClaudeCodeLogo({ size = 14 }: { size?: number }) {
       width={size}
       height={size}
       aria-label="Claude Code"
+      shapeRendering="crispEdges"
     >
       <path
         clipRule="evenodd"
@@ -106,21 +131,21 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
   if (!a) return null;
   if (a === "claude" || a.startsWith("claude")) {
     return (
-      <span className={className} title="Claude Code">
+      <Wrap size={size} className={className} title="Claude Code">
         <ClaudeCodeLogo size={size} />
-      </span>
+      </Wrap>
     );
   }
   if (a === "vibe" || a.includes("mistral")) {
     return (
-      <span className={className} title="Mistral Vibe">
+      <Wrap size={size} className={className} title="Mistral Vibe">
         <MistralLogo size={size} />
-      </span>
+      </Wrap>
     );
   }
   if (a.includes("gemini")) {
     return (
-      <span className={className} title="Gemini CLI" style={{ display: "inline-flex", width: size, height: size }}>
+      <Wrap size={size} className={className} title="Gemini CLI">
         <svg
           viewBox="0 0 296 298"
           width={size}
@@ -129,13 +154,13 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
           aria-label="Gemini"
           dangerouslySetInnerHTML={{ __html: GEMINI_INNER }}
         />
-      </span>
+      </Wrap>
     );
   }
   if (a.includes("codex")) {
     const { fg } = monoColors(theme);
     return (
-      <span className={className} title="Codex" style={{ display: "inline-flex", width: size, height: size }}>
+      <Wrap size={size} className={className} title="Codex">
         <svg
           viewBox="0 0 24 24"
           width={size}
@@ -146,14 +171,14 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
           style={{ color: fg }}
           dangerouslySetInnerHTML={{ __html: CODEX_INNER }}
         />
-      </span>
+      </Wrap>
     );
   }
   if (a.includes("opencode")) {
     const { fg, inner } = monoColors(theme);
     const html = OPENCODE_INNER.replace(/__FG__/g, fg).replace(/__INNER__/g, inner);
     return (
-      <span className={className} title="OpenCode" style={{ display: "inline-flex", width: size, height: size }}>
+      <Wrap size={size} className={className} title="OpenCode">
         <svg
           viewBox="0 0 512 512"
           width={size}
@@ -162,34 +187,34 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
           aria-label="OpenCode"
           dangerouslySetInnerHTML={{ __html: html }}
         />
-      </span>
+      </Wrap>
     );
   }
   if (a === "pi" || a.startsWith("pi-")) {
     const fg = theme === "light" ? "#111111" : "#F6F6F6";
     return (
-      <span className={className} title="Pi" style={{ display: "inline-flex", width: size, height: size }}>
+      <Wrap size={size} className={className} title="Pi">
         <svg viewBox="0 0 560 560" width={size} height={size} fill="none" aria-label="Pi">
           <path fill={fg} d="M420 280H280V140H0V0h420zm140 280H420V280h140z" />
           <path fill={fg} d="M140 560H0V140h140v140h140v140H140z" />
         </svg>
-      </span>
+      </Wrap>
     );
   }
   if (a.includes("copilot")) {
     return (
-      <span className={className} title="GitHub Copilot" style={{ display: "inline-flex", width: size, height: size }}>
+      <Wrap size={size} className={className} title="GitHub Copilot">
         <svg viewBox="0 0 256 208" width={size} height={size} aria-label="GitHub Copilot">
           <path d={COPILOT_D} fill={theme === "light" ? "#1f2328" : "#FFFFFF"} />
         </svg>
-      </span>
+      </Wrap>
     );
   }
   if (a.includes("hermes")) {
     // Inverted colours: light on Harbor's dark theme, dark on the light theme.
     const fg = theme === "light" ? "#17181C" : "#FFFFFF";
     return (
-      <span className={className} title="Hermes Agent" style={{ display: "inline-flex", width: size, height: size }}>
+      <Wrap size={size} className={className} title="Hermes Agent">
         <svg
           viewBox="0 0 24 24"
           width={size}
@@ -200,7 +225,7 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
           style={{ color: fg }}
           dangerouslySetInnerHTML={{ __html: HERMES_INNER }}
         />
-      </span>
+      </Wrap>
     );
   }
   // Extended catalog (awesome-cli-coding-agents): svgl / website logos inlined
@@ -220,7 +245,7 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
     const light = theme === "light";
     const fg = light ? "#111111" : "#FFFFFF";
     return (
-      <span className={className} style={{ display: "inline-flex", width: size, height: size }}>
+      <Wrap size={size} className={className}>
         <svg
           viewBox={def.viewBox}
           width={size}
@@ -231,12 +256,12 @@ export function AgentLogo({ agent, size = 14, className }: AgentLogoProps) {
           data-agent-logo={iconKey}
           dangerouslySetInnerHTML={{ __html: def.mono ? def.html.replace(/__FG__/g, fg) : def.html }}
         />
-      </span>
+      </Wrap>
     );
   }
   return (
-    <span className={className} title={agent ?? undefined}>
+    <Wrap size={size} className={className} title={agent ?? undefined}>
       <Terminal size={size} className="text-dim" />
-    </span>
+    </Wrap>
   );
 }
