@@ -46,8 +46,8 @@ function useAgentCols(): number {
   return cols;
 }
 
-/** Rows per column in the Sessions card. */
-const AGENTS_PER_COL = 3;
+/** Rows per column in the Sessions card (columns are filled top to bottom). */
+const AGENTS_PER_COL = 5;
 
 const selectCls =
   "bg-panel2 border border-border rounded-sm text-[13px] text-muted px-2 py-1 hover:border-border-strong outline-none";
@@ -554,9 +554,19 @@ export function Home() {
               const allPaths = projects.map((p) => p.path);
               const capacity = agentCols * AGENTS_PER_COL;
               const shown = agentsExpanded ? running : running.slice(0, capacity);
+              // Column-major grid: each column holds `rows` entries top to bottom
+              // (first 5 in column 1, the next 5 in column 2, …).
+              const rows = Math.max(1, Math.ceil(shown.length / agentCols));
               return (
                 <>
-                  <ul className="columns-1 min-[700px]:columns-2 min-[1050px]:columns-3 min-[1250px]:columns-4 min-[1500px]:columns-5 gap-2">
+                  <ul
+                    className="grid gap-x-2 gap-y-0.5"
+                    style={{
+                      gridTemplateColumns: `repeat(${agentCols}, minmax(0, 1fr))`,
+                      gridTemplateRows: `repeat(${rows}, auto)`,
+                      gridAutoFlow: "column",
+                    }}
+                  >
                     {shown.map((s) => {
                       const project =
                         projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
