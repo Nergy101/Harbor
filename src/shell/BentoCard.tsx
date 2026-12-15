@@ -1,6 +1,6 @@
 //! Bento card wrapper for Home.
 import type { ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "@/shell/icons";
 
 export function Spinner({ size = 12, className = "" }: { size?: number; className?: string }) {
   return <LoaderCircle size={size} className={`animate-spin text-accent shrink-0 ${className}`} />;
@@ -24,7 +24,7 @@ export function BentoCard({
   loading?: boolean;
 }) {
   return (
-    <div className={`card p-4 sm:p-5 min-h-[150px] min-w-0 ${className}`}>
+    <div className={`card p-4 sm:p-5 min-h-[150px] min-w-0 flex flex-col ${className}`}>
       <div className="flex items-center justify-between mb-4 pb-3 border-b border-border gap-2">
         <div className="flex items-center gap-2 text-[13px] uppercase tracking-[0.07em] text-faint font-semibold min-w-0">
           {title}
@@ -33,7 +33,8 @@ export function BentoCard({
         </div>
         {action}
       </div>
-      {children}
+      {/* Fills the card so content can pin itself to the bottom (e.g. pagination with mt-auto). */}
+      <div className="flex-1 min-h-0 flex flex-col">{children}</div>
     </div>
   );
 }

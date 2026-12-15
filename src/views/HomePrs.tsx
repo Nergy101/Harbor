@@ -15,7 +15,7 @@ import {
   Sparkles,
   AlertTriangle,
   XCircle,
-} from "lucide-react";
+} from "@/shell/icons";
 import { api, type PrInfo, type ProjectInfo } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";

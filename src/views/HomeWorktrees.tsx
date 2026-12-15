@@ -3,7 +3,7 @@
 //! starts the agent in the folder root itself (e.g. ~/code).
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, GitBranch, Sparkles, TerminalSquare } from "lucide-react";
+import { ExternalLink, GitBranch, Sparkles, TerminalSquare } from "@/shell/icons";
 import { api, type ProjectInfo, type WorktreeOverview } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";

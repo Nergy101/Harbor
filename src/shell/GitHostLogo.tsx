@@ -1,5 +1,5 @@
 //! Logo of a git host (GitHub, Azure DevOps, GitLab, Codeberg, Gitea, …); a generic globe for unknown hosts.
-import { Globe } from "lucide-react";
+import { Globe } from "@/shell/icons";
 import type { GitHostKind } from "@/lib/gitHost";
 import { HOST_ICONS } from "@/shell/gitHostIcons";
 

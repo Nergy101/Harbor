@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useHarbor } from "@/store";
+import { MAX_NAV_WIDTH, MIN_NAV_WIDTH, useHarbor } from "@/store";
 
 beforeEach(() => {
   vi.useRealTimers();
   useHarbor.setState({
     mode: "home",
-    navCollapsed: true,
     selectedProject: null,
     selectedRoot: null,
     focusSessionId: null,
@@ -24,7 +23,6 @@ describe("selection", () => {
     const st = useHarbor.getState();
     expect(st.selectedProject?.path).toBe("/code/a");
     expect(st.selectedRoot).toBeNull();
-    expect(st.navCollapsed).toBe(true);
     expect(st.mode).toBe("focus");
   });
 
@@ -91,5 +89,16 @@ describe("attention", () => {
     expect(useHarbor.getState().attentionSessionIds).toEqual({ 3: true });
     useHarbor.getState().setSessionAttention(3, false);
     expect(useHarbor.getState().attentionSessionIds).toEqual({});
+  });
+});
+
+describe("sidebar width", () => {
+  it("is clamped to a sane range", () => {
+    useHarbor.getState().setNavWidth(10);
+    expect(useHarbor.getState().navWidth).toBe(MIN_NAV_WIDTH);
+    useHarbor.getState().setNavWidth(5000);
+    expect(useHarbor.getState().navWidth).toBe(MAX_NAV_WIDTH);
+    useHarbor.getState().setNavWidth(300.4);
+    expect(useHarbor.getState().navWidth).toBe(300);
   });
 });

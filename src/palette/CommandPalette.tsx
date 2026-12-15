@@ -23,7 +23,7 @@ import {
   Square,
   Terminal,
   Wrench,
-} from "lucide-react";
+} from "@/shell/icons";
 
 interface Entry {
   id: string;

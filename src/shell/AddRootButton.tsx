@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderPlus, X } from "lucide-react";
+import { FolderPlus, X } from "@/shell/icons";
 import { api } from "@/lib/tauri";
 import { PathSuggestions } from "@/shell/PathSuggestions";
 import { usePathCompletion } from "@/shell/usePathCompletion";

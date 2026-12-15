@@ -1,7 +1,7 @@
 //! Hover-card text for a project row: first line is the title, the rest are detail lines.
 import type { ProjectInfo } from "@/lib/tauri";
-import { timeAgo } from "@/lib/time";
 import { parseGitRemote } from "@/lib/gitHost";
+import { projectStacks } from "@/lib/stackIcons";
 
 function homeRelative(path: string): string {
   return path.replace(/^\/Users\/[^/]+/, "~");
@@ -15,10 +15,9 @@ function gitStatusLine(p: ProjectInfo): string {
   return parts.join(" · ");
 }
 
-function lastCommitLine(p: ProjectInfo): string | null {
-  if (!p.last_commit) return null;
-  const when = p.last_commit_ts ? ` (${timeAgo(p.last_commit_ts)})` : "";
-  return `Last commit: ${p.last_commit}${when}`;
+function stackLine(p: ProjectInfo): string | null {
+  const stacks = projectStacks(p);
+  return stacks.length > 0 ? `Stack: ${stacks.join(" · ")}` : null;
 }
 
 function remoteLine(p: ProjectInfo): string | null {
@@ -31,8 +30,7 @@ export function projectHint(p: ProjectInfo, agent: string | null, canStartAgent:
     p.name,
     homeRelative(p.path),
     gitStatusLine(p),
-    lastCommitLine(p),
-    p.stack ? `Stack: ${p.stack}` : null,
+    stackLine(p),
     remoteLine(p),
     "Click: open project" + (canStartAgent ? ` · Logo: new ${agent ?? "agent"} session` : ""),
   ];

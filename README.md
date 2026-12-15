@@ -79,7 +79,7 @@ Ticket trackers use existing CLIs where possible: **GitHub** via `gh`, **Azure D
 ## ✨ Features
 
 - **Home** — bento overview: bookmarked projects & folders, folder chips (one-click shell in a
-  folder root, star to bookmark), per-folder tracker/agent config, running agents (compact rows,
+  folder root, bookmark icon to pin), per-folder tracker/agent config, running agents (compact rows,
   click to jump in), **Overview** stat tiles, **Needs attention** (dirty/ahead/behind repos grouped
   per folder, with *Let agent clean up*), **Recent activity** (reopen/fork past agent sessions),
   **Stacks** donut, **Quick actions** (pinned commands) and **Worktrees** (stale worktrees older
@@ -443,3 +443,8 @@ Harbor/
 ## 📄 License
 
 No license file yet — all rights reserved by the author until one is added.
+
+## Credits
+
+- Icons: [Mage Icons](https://mageicons.com) (Apache-2.0) via `@iconify-json/mage`, plus [lucide](https://lucide.dev) where Mage has no equivalent; regenerate with `node scripts/gen-mage-icons.mjs`.
+- Stack and agent logos: [svgl](https://svgl.app); git host logos: [Simple Icons](https://simpleicons.org) (CC0).

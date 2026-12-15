@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { open } from "@tauri-apps/plugin-shell";
-import { CheckCircle2, Download, ExternalLink, RefreshCw, RotateCw, AlertTriangle } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, RefreshCw, RotateCw, AlertTriangle } from "@/shell/icons";
 import pkg from "../../package.json";
 
 const APP_VERSION: string = (pkg as { version?: string }).version ?? "0.0.0";

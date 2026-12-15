@@ -1,6 +1,6 @@
 //! Keyboard shortcuts cheatsheet (`?` to open, Esc to close).
 import { useHarbor } from "@/store";
-import { Keyboard, X } from "lucide-react";
+import { Keyboard, X } from "@/shell/icons";
 
 const GROUPS: { title: string; rows: [string, string][] }[] = [
   {
@@ -19,8 +19,8 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
   {
     title: "Sessions / terminals",
     rows: [
-      ["⌘T", "New shell in… (pick a folder or project)"],
-      ["⌘Y", "New agent in… (pick a folder or project)"],
+      ["⌘T", "New shell — right away in the Sessions tab, else pick a folder or project"],
+      ["⌘Y", "New agent — right away in the Sessions tab, else pick a folder or project"],
       ["⌘W", "Close the active session tab"],
       ["⌘1 … ⌘9", "Jump to session tab N"],
       ["⌘F", "Find in the terminal"],

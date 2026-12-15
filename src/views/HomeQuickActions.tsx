@@ -3,7 +3,7 @@
 //! in the project directory. Stored in harbor.db kv (`presets`).
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Play, Plus, Terminal, Trash2 } from "lucide-react";
+import { ChevronDown, Play, Plus, Terminal, Trash2 } from "@/shell/icons";
 import { api, type CommandPreset, type ProjectInfo } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 

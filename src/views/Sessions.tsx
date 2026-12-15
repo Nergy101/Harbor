@@ -3,11 +3,14 @@
 //! in the selected project (planning agents started from Plan, agent CLIs,
 //! plain shells) and a full interactive xterm attached to the selected one.
 //! `+ New` starts another shell or agent session in the project directory.
+import { shortcutLabel } from "@/lib/shortcut";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Command, History, Plus, RotateCcw, Split, Square, TerminalSquare, X } from "lucide-react";
+import { ChevronDown, Columns2, History, Plus, RotateCcw, Split, Square, TerminalSquare, X } from "@/shell/icons";
 import { api, type AgentSession, type SavedSession } from "@/lib/tauri";
 import { XTermView } from "@/shell/XTermView";
+import { SplitDivider } from "@/shell/SplitDivider";
+import { useSplitPane } from "@/views/useSplitPane";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { AgentStateDot } from "@/shell/AgentStateDot";
 import { agentForProject, agentForRoot, isAgentCli, sessionDotState, sessionsForProject, sessionsForRoot } from "@/lib/agents";
@@ -190,8 +193,12 @@ export function Sessions() {
 
   const active = orderedTabs.find((t) => t.id === activeId) ?? orderedTabs[0] ?? null;
 
-  // Tell the attention watcher which terminal is on screen.
-  const activeSessionId = active?.id ?? null;
+  const tabIds = orderedTabs.map((t) => t.id);
+  const split = useSplitPane(tabIds, active?.id ?? null, setActiveId);
+  const terminalsRef = useRef<HTMLDivElement>(null);
+
+  // Tell the attention watcher which terminal has the keyboard.
+  const activeSessionId = split.focusedId;
   useEffect(() => {
     setWatchedSessionId(activeSessionId);
     return () => setWatchedSessionId(null);
@@ -210,8 +217,8 @@ export function Sessions() {
     setFocusSessionId(id);
   };
 
-  const spawn = async (cli: string, args: string[], goal?: string) => {
-    if (!cwd) return;
+  const spawn = async (cli: string, args: string[], goal?: string): Promise<number | null> => {
+    if (!cwd) return null;
     setBusy(true);
     setErr(null);
     setMenuOpen(false);
@@ -220,9 +227,11 @@ export function Sessions() {
     try {
       const id = await api.spawnAgent(cli, cwd, args, goal);
       await adoptSession(id);
+      return id;
     } catch (e) {
       setErr(String(e));
       pushToast(`Could not start session: ${String(e)}`, "error");
+      return null;
     } finally {
       setBusy(false);
     }
@@ -248,6 +257,17 @@ export function Sessions() {
     }
   };
 
+  /** Show two sessions side by side; with a single tab, a new shell opens beside it. */
+  const toggleSplit = async () => {
+    if (split.splitId != null) return split.unsplit();
+    if (split.splitWithNeighbour() || !active) return;
+    const mainId = active.id;
+    const shellId = await spawn("zsh", ["-l"]);
+    if (shellId == null) return;
+    setActiveId(mainId);
+    split.showBeside(shellId);
+  };
+
   const closeTab = async (id: number) => {
     await api.killSession(id).catch(() => {});
     // Drop it from the remembered list too, so it doesn't come back on restart.
@@ -260,7 +280,8 @@ export function Sessions() {
     if (activeId === id) {
       // Activate the neighbour that takes this tab's slot (prefer the right one).
       const idx = orderedTabs.findIndex((t) => t.id === id);
-      const next = orderedTabs[idx + 1] ?? orderedTabs[idx - 1];
+      // A session shown beside the closed one takes over its place.
+      const next = orderedTabs.find((t) => t.id === split.splitId) ?? orderedTabs[idx + 1] ?? orderedTabs[idx - 1];
       setActiveId(next?.id ?? null);
     }
   };
@@ -268,18 +289,18 @@ export function Sessions() {
   // Expose imperative controls to the command palette / global shortcuts.
   // Uses refs through kbRef so the actions always see fresh tab state.
   const actionsRef = useRef<{
-    spawn: (cli: string, args: string[], goal?: string) => Promise<void>;
+    spawn: (cli: string, args: string[], goal?: string) => Promise<number | null>;
     closeTab: (id: number) => Promise<void>;
     activeId: number | null;
     tabIds: number[];
     setActiveId: (id: number) => void;
-  }>({ spawn, closeTab, activeId: null, tabIds: [], setActiveId });
+  }>({ spawn, closeTab, activeId: null, tabIds: [], setActiveId: split.selectTab });
   actionsRef.current = {
     spawn,
     closeTab,
     activeId: active?.id ?? null,
     tabIds: orderedTabs.map((t) => t.id),
-    setActiveId,
+    setActiveId: split.selectTab,
   };
   useEffect(() => {
     const configured = cfg
@@ -306,7 +327,7 @@ export function Sessions() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg, selectedProject?.path, selectedRoot, setSessionActions]);
 
-  // Terminal-style keybinds: ⌘T → new shell session, ⌘W → close active session.
+  // Terminal-style keybinds: ⌘1–9 → jump to tab, ⌘W → close active session (⌘T / ⌘Y are global, see App.tsx).
   // Registered globally while the Sessions view is mounted (i.e. the Focus
   // tab is Sessions); we key off a ref so the handler always sees fresh state.
   const kbRef = useRef({ spawn, closeTab, activeId, tabIds: [] as number[], setActiveId });
@@ -360,18 +381,20 @@ export function Sessions() {
   return (
     <div className="h-full flex flex-col bg-bg min-h-0">
       {/* Session tab bar (outer is relative so the + menu can overflow the scroll area) */}
-      <div className="relative z-30 shrink-0 border-b border-border bg-panel/60">
-      <div className="flex items-center gap-1 px-2 py-1 pr-20 overflow-x-auto overflow-y-hidden">
+      <div className="relative z-30 shrink-0 border-b border-border bg-panel/60 flex items-center">
+      <div className="flex-1 min-w-0 flex items-center gap-1 px-2 py-1 overflow-x-auto overflow-y-hidden">
         {orderedTabs.map((t, i) => (
           <button
             key={t.id}
             className={`group inline-flex items-center gap-1.5 px-2 py-1 rounded-sm shrink-0 text-[13px] transition-colors ${
               t.id === active?.id
                 ? "bg-panel2 text-text border border-border-strong"
-                : "text-muted hover:text-text hover:bg-panel2/60 border border-transparent"
+                : t.id === split.splitId
+                  ? "bg-panel2/60 text-text border border-accent/40"
+                  : "text-muted hover:text-text hover:bg-panel2/60 border border-transparent"
             }`}
-            title={`${t.title || t.cli}  (${i < 9 ? `⌘${i + 1}` : ""})`}
-            onClick={() => setActiveId(t.id)}
+            title={`${t.title || t.cli}  (${i < 9 ? `⌘${i + 1}` : ""})\n⌥-click: show it beside the current terminal`}
+            onClick={(e) => (e.altKey && t.id !== active?.id ? split.showBeside(t.id) : split.selectTab(t.id))}
           >
             {i < 9 && (
               <span className="mono text-[11px] text-faint tabular-nums">{i + 1}</span>
@@ -394,21 +417,34 @@ export function Sessions() {
             </span>
           </button>
         ))}
-
+        {active && (
+          <button
+            className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[13px] border transition-colors ${
+              split.splitId != null
+                ? "border-accent/50 bg-accent-soft text-accent"
+                : "border-transparent text-muted hover:text-text hover:bg-panel2"
+            }`}
+            title={split.splitId != null ? "Back to one terminal" : "Show two terminals side by side (⌥-click a tab to pick the second one)"}
+            aria-pressed={split.splitId != null}
+            onClick={() => void toggleSplit()}
+          >
+            <Columns2 size={13} />
+            {split.splitId != null ? "Unsplit" : "Split"}
+          </button>
+        )}
       </div>
-        {/* Command palette (⌘K) */}
-        <div className="absolute right-[118px] top-1/2 -translate-y-1/2">
+        {/* Command palette */}
+        <div className="shrink-0">
           <button
             className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[13px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors"
-            title="Command palette (⌘K)"
+            title={`Command palette (${shortcutLabel("K")})`}
             onClick={() => openPalette()}
           >
-            <Command size={12} />
-            <span className="text-[12px] text-faint">⌘K</span>
+            <span className="text-[12px] text-faint">{shortcutLabel("K")}</span>
           </button>
         </div>
         {/* History (reopen / fork last session) */}
-        <div className="absolute right-[72px] top-1/2 -translate-y-1/2" ref={historyRef}>
+        <div className="relative shrink-0" ref={historyRef}>
           <button
             className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[13px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
             disabled={busy}
@@ -466,12 +502,12 @@ export function Sessions() {
           )}
         </div>
         {/* + New session */}
-        <div className="absolute right-2 top-1/2 -translate-y-1/2 group/new" ref={menuRef}>
+        <div className="relative shrink-0 mr-2 group/new" ref={menuRef}>
           <button
             className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[13px] text-muted hover:text-text hover:bg-panel2 border border-transparent hover:border-border transition-colors disabled:opacity-50"
             disabled={busy}
             onClick={() => setMenuOpen((o) => !o)}
-            title="New shell session (⌘T)"
+            title="New shell session — opens in this project (⌘T)"
           >
             <Plus size={12} />
             New
@@ -526,19 +562,31 @@ export function Sessions() {
 
       {/* Terminals — every tab stays mounted (hidden when inactive) so each
           xterm keeps its scrollback when switching tabs. */}
-      <div className="flex-1 min-h-0 overflow-hidden">
-        {orderedTabs.length > 0 &&
-          orderedTabs.map((t) => (
+      <div ref={terminalsRef} className="flex-1 min-h-0 overflow-hidden flex">
+        {orderedTabs.map((t) => {
+          const isMain = t.id === active?.id;
+          const isSide = t.id === split.splitId;
+          const focused = t.id === split.focusedId;
+          return (
             <div
               key={t.id}
-              className={t.id === active?.id ? "h-full w-full" : "hidden"}
-              aria-hidden={t.id !== active?.id}
+              className={`min-w-0 h-full ${isMain || isSide ? "" : "hidden"} ${
+                split.splitId != null ? `border-t-2 ${focused ? "border-accent/60" : "border-transparent"}` : ""
+              }`}
+              style={{
+                order: isSide ? 2 : 0,
+                flex: split.splitId == null ? "1 1 100%" : isMain ? `0 0 ${split.ratio * 100}%` : "1 1 0",
+              }}
+              aria-hidden={!isMain && !isSide}
+              onMouseDown={() => split.setFocusedPane(isSide ? "side" : "main")}
             >
-              <XTermView sessionId={t.id} active={t.id === active?.id} />
+              <XTermView sessionId={t.id} active={focused} />
             </div>
-          ))}
+          );
+        })}
+        {split.splitId != null && <SplitDivider containerRef={terminalsRef} ratio={split.ratio} onChange={split.setRatio} />}
         {!active && (
-          <div className="h-full flex flex-col items-center justify-center gap-2 text-dim text-[14px] p-4 text-center">
+          <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-dim text-[14px] p-4 text-center">
             <span>No sessions in {scopeName} yet.</span>
             <div className="flex items-center gap-2">
               <button
@@ -551,7 +599,7 @@ export function Sessions() {
               <button
                 className="btn-ghost !py-1 !px-2.5 text-[13px] inline-flex items-center gap-1"
                 onClick={() => spawn("zsh", ["-l"])}
-                title="New shell session (⌘T)"
+                title="New shell session — opens in this project (⌘T)"
               >
                 <TerminalSquare size={12} />
                 Open shell

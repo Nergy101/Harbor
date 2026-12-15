@@ -6,7 +6,7 @@
 //! (https://svgl.app) / the Hermes Agent mark; extended-catalog logos live in
 //! agentIcons.ts. All inlined — no network at runtime. Monochrome marks follow
 //! the Harbor theme: light fill on the dark theme, dark fill on the light theme.
-import { Terminal } from "lucide-react";
+import { Terminal } from "@/shell/icons";
 import { useHarbor } from "@/store";
 import { AGENT_ICONS } from "@/shell/agentIcons";
 import type { Theme } from "@/store";

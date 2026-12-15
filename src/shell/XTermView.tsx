@@ -172,7 +172,7 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited, act
       const meta = ev.metaKey && !ev.shiftKey && !ev.altKey;
       if (meta) {
         const k = ev.key.toLowerCase();
-        if (k === "t" || k === "w" || k === "," || k === "k") return false;
+        if (k === "t" || k === "y" || k === "w" || k === "," || k === "k") return false;
         if (/^[1-9]$/.test(k)) return false;
         // ⌘F → in-terminal search; ⌘C copies the selection when there is one
         // (otherwise xterm sends SIGINT as usual); ⌘V pastes the clipboard.
@@ -191,16 +191,11 @@ export function XTermView({ sessionId, cwd, cli, args, sessionKey, onExited, act
           }
           return true;
         }
-        if (k === "v") {
-          ev.preventDefault();
-          navigator.clipboard
-            ?.readText()
-            .then((text) => {
-              if (text) term.paste(text);
-            })
-            .catch(() => {});
-          return false;
-        }
+        // ⌘V: let the browser paste natively — xterm reads the clipboard from the `paste`
+        // event synchronously. Reading it ourselves with the async clipboard API raced
+        // text expanders (Raycast snippets, …) that paste and then immediately restore
+        // the previous clipboard, so the wrong text — or nothing — got pasted.
+        if (k === "v") return false;
       }
       return true;
     });

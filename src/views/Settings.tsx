@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderPlus, Moon, Sun, X } from "lucide-react";
+import { FolderPlus, Moon, Sun, X } from "@/shell/icons";
 import { api } from "@/lib/tauri";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { UpdatesPanel } from "@/views/UpdatesPanel";

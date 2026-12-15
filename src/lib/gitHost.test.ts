@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseGitRemote } from "@/lib/gitHost";
+import { hostPageUrl, parseGitRemote } from "@/lib/gitHost";
 
 describe("parseGitRemote", () => {
   it.each([
@@ -26,5 +26,28 @@ describe("parseGitRemote", () => {
   it("returns null for nothing or garbage", () => {
     expect(parseGitRemote(null)).toBeNull();
     expect(parseGitRemote("not a url")).toBeNull();
+  });
+});
+
+describe("web addresses", () => {
+  it.each([
+    ["git@github.com:Nergy101/Harbor.git", "https://github.com/Nergy101/Harbor"],
+    ["https://token@github.com/Nergy101/Harbor.git", "https://github.com/Nergy101/Harbor"],
+    ["git@ssh.dev.azure.com:v3/org/Proj/Repo", "https://dev.azure.com/org/Proj/_git/Repo"],
+    ["https://org@dev.azure.com/org/Proj/_git/Repo", "https://dev.azure.com/org/Proj/_git/Repo"],
+    ["https://cito.visualstudio.com/Cito/_git/Repo", "https://cito.visualstudio.com/Cito/_git/Repo"],
+    ["ssh://git@gitea.example.com:2222/me/thing.git", "https://gitea.example.com/me/thing"],
+  ])("%s → %s", (url, web) => {
+    expect(parseGitRemote(url)?.webUrl).toBe(web);
+  });
+
+  it("builds the new-pull-request page per host, and falls back to the repo", () => {
+    const github = parseGitRemote("git@github.com:o/r.git")!;
+    expect(hostPageUrl(github, "new-pull-request", "feat/x y")).toBe("https://github.com/o/r/pull/new/feat%2Fx%20y");
+    expect(hostPageUrl(github, "new-pull-request", null)).toBe("https://github.com/o/r");
+    expect(hostPageUrl(github, "repo", "main")).toBe("https://github.com/o/r");
+    const azure = parseGitRemote("https://dev.azure.com/org/P/_git/R")!;
+    expect(hostPageUrl(azure, "new-pull-request", "b")).toBe("https://dev.azure.com/org/P/_git/R/pullrequestcreate?sourceRef=b");
+    expect(hostPageUrl(parseGitRemote("https://git.example.com/a/b")!, "new-pull-request", "b")).toBe("https://git.example.com/a/b");
   });
 });

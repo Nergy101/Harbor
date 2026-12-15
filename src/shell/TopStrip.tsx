@@ -1,5 +1,6 @@
 //! Top strip + swarm strip — always visible, 36–40px.
-import { Anchor, Command, Settings } from "lucide-react";
+import { shortcutLabel } from "@/lib/shortcut";
+import { Anchor, Settings } from "@/shell/icons";
 import { useHarbor } from "@/store";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/tauri";
@@ -7,7 +8,7 @@ import { isRunningAgent } from "@/lib/agents";
 import { NotificationBell } from "@/shell/Notifications";
 
 export function TopStrip() {
-  const { setMode, mode, setPaletteOpen, setSettingsOpen } = useHarbor();
+  const { setMode, setPaletteOpen, setSettingsOpen } = useHarbor();
   const { data: sessions } = useQuery({
     queryKey: ["sessions"],
     queryFn: api.listSessions,
@@ -41,8 +42,7 @@ export function TopStrip() {
         className="ml-2 flex items-center gap-2 border border-border bg-panel rounded-sm px-3 py-1.5 text-[13.5px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"
         onClick={() => setPaletteOpen(true)}
       >
-        <Command size={14} />
-        <span>⌘K</span>
+        <span>{shortcutLabel("K")}</span>
         <span className="text-dim hidden min-[1150px]:inline">quick actions</span>
       </button>
 
@@ -62,9 +62,6 @@ export function TopStrip() {
       </div>
 
       <div className="ml-auto flex items-center gap-1">
-        <span className="text-[13.5px] text-dim mr-1 hidden min-[480px]:inline">
-          {mode === "home" ? "Home" : "Focus"}
-        </span>
         <NotificationBell />
         <button
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-border bg-panel text-[13.5px] text-faint hover:text-text hover:border-border-strong transition-colors shrink-0"

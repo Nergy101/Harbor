@@ -1,11 +1,10 @@
 //! Styled popover hints. Upgrades every native `title` tooltip in the app: on hover/focus the
 //! title is moved to `data-hint` (so the OS tooltip doesn't also appear) and shown in a themed popover.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { placeTooltip, type Box } from "@/lib/hintPlacement";
 
 const SHOW_DELAY_MS = 350;
-const GAP_PX = 8;
-
-type Hint = { text: string; x: number; y: number; below: boolean };
+type Hint = { text: string; anchor: Box };
 
 function hintTarget(node: EventTarget | null): HTMLElement | null {
   if (!(node instanceof Element)) return null;
@@ -19,15 +18,9 @@ function hintTarget(node: EventTarget | null): HTMLElement | null {
   return el.getAttribute("data-hint") ? el : null;
 }
 
-function placeHint(el: HTMLElement): Hint {
-  const r = el.getBoundingClientRect();
-  const below = r.top < 56;
-  return {
-    text: el.getAttribute("data-hint") ?? "",
-    x: Math.min(Math.max(r.left + r.width / 2, 120), window.innerWidth - 120),
-    y: below ? r.bottom + GAP_PX : r.top - GAP_PX,
-    below,
-  };
+function describeHint(el: HTMLElement): Hint {
+  const { left, right, top, bottom } = el.getBoundingClientRect();
+  return { text: el.getAttribute("data-hint") ?? "", anchor: { left, right, top, bottom } };
 }
 
 /** One line is plain text; several lines render the first as a title and the rest as details. */
@@ -48,7 +41,16 @@ function HintText({ text }: { text: string }) {
 
 export function HintLayer() {
   const [hint, setHint] = useState<Hint | null>(null);
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const popover = useRef<HTMLDivElement>(null);
   const timer = useRef<number>();
+
+  // Place it once its real size is known (hidden until then), so tall tooltips never leave the window.
+  useLayoutEffect(() => {
+    if (!hint || !popover.current) return setPosition(null);
+    const { width, height } = popover.current.getBoundingClientRect();
+    setPosition(placeTooltip(hint.anchor, { width, height }, { width: window.innerWidth, height: window.innerHeight }));
+  }, [hint]);
 
   useEffect(() => {
     const hide = () => {
@@ -58,7 +60,7 @@ export function HintLayer() {
     const show = (e: Event) => {
       const el = hintTarget(e.target);
       hide();
-      if (el) timer.current = window.setTimeout(() => setHint(placeHint(el)), SHOW_DELAY_MS);
+      if (el) timer.current = window.setTimeout(() => setHint(describeHint(el)), SHOW_DELAY_MS);
     };
     document.addEventListener("mouseover", show);
     document.addEventListener("focusin", show);
@@ -80,13 +82,10 @@ export function HintLayer() {
   if (!hint) return null;
   return (
     <div
+      ref={popover}
       role="tooltip"
       className="hint-popover"
-      style={{
-        left: hint.x,
-        top: hint.y,
-        transform: hint.below ? "translateX(-50%)" : "translate(-50%, -100%)",
-      }}
+      style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }}
     >
       <HintText text={hint.text} />
     </div>

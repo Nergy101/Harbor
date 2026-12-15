@@ -2,11 +2,11 @@
 import type { AgentSession, SavedSession } from "@/lib/tauri";
 
 function toSaved(s: AgentSession): SavedSession {
-  return { id: s.id, cli: s.cli, cwd: s.cwd, goal: s.goal, started_at: s.started_at };
+  return { id: s.id, cli: s.cli, cwd: s.cwd, goal: s.goal, started_at: s.started_at, conversation_id: s.conversation_id ?? null };
 }
 
 function isSame(a: SavedSession, b: SavedSession): boolean {
-  return a.id === b.id && a.cli === b.cli && a.cwd === b.cwd && a.goal === b.goal;
+  return a.id === b.id && a.cli === b.cli && a.cwd === b.cwd && a.goal === b.goal && a.conversation_id === b.conversation_id;
 }
 
 /**

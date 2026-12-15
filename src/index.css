@@ -39,6 +39,16 @@
   transform-origin: left;
   animation: popup-countdown linear forwards;
 }
-.popup-countdown:hover .popup-countdown-bar {
+.popup-countdown:hover .popup-countdown-bar,
+.popup-countdown:focus-within .popup-countdown-bar {
   animation-play-state: paused;
+}
+
+/* Loading quips fade in when they change. */
+@keyframes quip-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.quip-in {
+  animation: quip-in 400ms ease-out;
 }

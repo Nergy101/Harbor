@@ -1,6 +1,6 @@
 //! "Stop all" for the Home Sessions card. Two clicks: the first arms it, the second stops everything.
 import { useEffect, useState } from "react";
-import { Square } from "lucide-react";
+import { Square } from "@/shell/icons";
 
 const DISARM_MS = 4_000;
 

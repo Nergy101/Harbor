@@ -16,6 +16,8 @@ export interface GitRemote {
   hostLabel: string;
   /** Short repo identity for display: "owner/repo" (Azure DevOps: "project/repo"). */
   repo: string;
+  /** The repository's page in a browser (https, no credentials). */
+  webUrl: string;
 }
 
 const HOST_LABELS: Record<Exclude<GitHostKind, "generic">, string> = {
@@ -60,6 +62,18 @@ function plainRepo(path: string): string {
   return path.split("/").filter(Boolean).slice(-2).join("/");
 }
 
+/** Browser address of the repo: Azure's ssh form `v3/org/project/repo` maps to `dev.azure.com/org/project/_git/repo`. */
+function webAddress(kind: GitHostKind, host: string, path: string): string {
+  if (kind === "azure-devops") {
+    if (path.startsWith("v3/")) {
+      const [org, project, repo] = path.slice(3).split("/");
+      return `https://dev.azure.com/${org}/${project}/_git/${repo}`;
+    }
+    return `https://${host.replace(/^ssh\./, "")}/${path}`;
+  }
+  return `https://${host}/${path}`;
+}
+
 /** Null when the URL isn't recognisable as a remote. Credentials in the URL are never part of the result. */
 export function parseGitRemote(url: string | null | undefined): GitRemote | null {
   const parts = url ? splitRemote(url.trim()) : null;
@@ -70,5 +84,31 @@ export function parseGitRemote(url: string | null | undefined): GitRemote | null
     kind,
     hostLabel: kind === "generic" ? parts.host : HOST_LABELS[kind],
     repo: kind === "azure-devops" ? azureRepo(path) : plainRepo(path),
+    webUrl: webAddress(kind, parts.host, path),
   };
+}
+
+export type HostPage = "repo" | "new-pull-request";
+
+const encode = encodeURIComponent;
+
+/** Where to send the browser: the repo itself, or the "open a pull request for this branch" page. */
+export function hostPageUrl(remote: GitRemote, page: HostPage, branch: string | null): string {
+  if (page === "repo" || !branch) return remote.webUrl;
+  switch (remote.kind) {
+    case "github":
+      return `${remote.webUrl}/pull/new/${encode(branch)}`;
+    case "gitlab":
+      return `${remote.webUrl}/-/merge_requests/new?merge_request[source_branch]=${encode(branch)}`;
+    case "azure-devops":
+      return `${remote.webUrl}/pullrequestcreate?sourceRef=${encode(branch)}`;
+    case "bitbucket":
+      return `${remote.webUrl}/pull-requests/new?source=${encode(branch)}`;
+    case "codeberg":
+    case "gitea":
+    case "forgejo":
+      return `${remote.webUrl}/compare/${encode(branch)}`;
+    default:
+      return remote.webUrl;
+  }
 }

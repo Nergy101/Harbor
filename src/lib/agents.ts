@@ -183,3 +183,20 @@ export function sessionDotState(
 ): AgentState | "shell" {
   return isAgentCli(session.cli) ? agentState(session, now, flaggedForAttention) : "shell";
 }
+
+export interface RankedSession {
+  session: AgentSession;
+  state: AgentState | "shell";
+}
+
+/** Running sessions, needs-attention first, then working, idle and plain shells (stable within a state). */
+export function rankRunningSessions(
+  sessions: AgentSession[],
+  now: number,
+  attention: Record<number, true>,
+): RankedSession[] {
+  return sessions
+    .filter((s) => s.status === "running")
+    .map((session) => ({ session, state: sessionDotState(session, now, Boolean(attention[session.id])) }))
+    .sort((a, b) => sessionRank(a.state) - sessionRank(b.state));
+}

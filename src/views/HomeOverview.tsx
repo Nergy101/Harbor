@@ -8,18 +8,18 @@ import {
   ArrowUpFromLine,
   ExternalLink,
   GitCompare,
-  MessageSquareText,
   RotateCcw,
   Sparkles,
   Split,
   Trash2,
   TerminalSquare,
-} from "lucide-react";
+} from "@/shell/icons";
 import { api, type ProjectInfo } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { agentForProject, isAgentCli } from "@/lib/agents";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
+import { StackLogo } from "@/shell/StackLogo";
 
 const STACK_COLORS = [
   "#22d3ee", // cyan
@@ -457,12 +457,12 @@ export function HomeOverview({
                           )}
                           <button
                             className={`${btn} !text-accent !border-accent/40 hover:!bg-accent-soft`}
-                            title={`Ask the ${p.name} agent: it asks clarifying questions about the repo state and what to do next`}
+                            title={`Ask ${agentForProject(cfg, p)} about ${p.name}: it asks clarifying questions about the repo state and what to do next`}
                             disabled={!!agentBusy}
                             onClick={() => runAgentTask(p.path, "ask", undefined, p)}
                           >
-                            <MessageSquareText size={12} />
-                            {agentBusy === `${p.path}:ask` ? "Starting…" : "Ask agent"}
+                            <AgentLogo agent={agentForProject(cfg, p)} size={12} />
+                            {agentBusy === `${p.path}:ask` ? "Starting…" : `Ask ${agentForProject(cfg, p)}`}
                           </button>
                           <button
                             className={iconBtn}
@@ -484,7 +484,7 @@ export function HomeOverview({
               folder's <span className="text-muted">Let agent clean up</span> start{" "}
               <span className="text-muted">one agent session per folder root</span> (e.g.{" "}
               <span className="mono">~/code</span>) — never one per repo — with the context for the
-              projects inside that need attention. <span className="text-muted">Ask agent</span> starts a session that first asks you
+              projects inside that need attention. the <span className="text-muted">Ask &lt;agent&gt;</span> button starts a session that first asks you
               clarifying questions. Uses each folder's configured agent
               {attention[0] ? ` (${agentForProject(cfg, attention[0])})` : ""} — also editable in
               Settings.
@@ -537,7 +537,7 @@ export function HomeOverview({
             const pageItems = history.slice((page - 1) * PER_PAGE, page * PER_PAGE);
             return (
               <>
-                <ul className="space-y-1">
+                <ul className="space-y-1 mb-3">
                   {pageItems.map((h, i) => {
                     const owner = projectOf(h.cwd);
                     return (
@@ -576,8 +576,8 @@ export function HomeOverview({
                     );
                   })}
                 </ul>
-                {/* Pagination controls (10 per page) */}
-                <div className="mt-3 pt-2 border-t border-border/60 flex items-center justify-between gap-2 text-[12.5px] text-dim">
+                {/* Pagination controls (10 per page) — pinned to the card's bottom edge, whatever the list length */}
+                <div className="mt-auto pt-2 border-t border-border/60 flex items-center justify-between gap-2 text-[12.5px] text-dim">
                   <span>
                     {page * PER_PAGE - PER_PAGE + 1}–{Math.min(page * PER_PAGE, history.length)} of{" "}
                     {history.length}
@@ -644,6 +644,7 @@ export function HomeOverview({
               {stacks.slices.map((sl) => (
                 <li key={sl.name} className="flex items-center gap-2 text-[13.5px] min-w-0" title={`${sl.name}: ${sl.n} project${sl.n === 1 ? "" : "s"} (${sl.pct.toFixed(1)}%)`}>
                   <span className="w-3 h-3 rounded-[3px] shrink-0" style={{ background: sl.color }} />
+                  <StackLogo stack={sl.name} size={15} />
                   <span className="text-text2 truncate">{sl.name}</span>
                   <span className="ml-auto mono text-[12.5px] text-faint shrink-0 tabular-nums">
                     {sl.n} · {sl.pct.toFixed(sl.pct < 10 ? 1 : 0)}%

@@ -1,9 +1,10 @@
 //! Board tab — swrm kanban boards (columns = status, cards grouped).
 //! Reads boards via `list_boards` (registry `~/.swarmboard/boards.json`, with a
 //! zero-config fallback to `~/.kanban/kanban.db`).
+import { shortcutLabel } from "@/lib/shortcut";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Command, RefreshCw, Search, User } from "lucide-react";
+import { RefreshCw, Search, User } from "@/shell/icons";
 import { api, type BoardCard } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { Spinner } from "@/shell/BentoCard";
@@ -121,11 +122,10 @@ export function Board() {
         </div>
         <button
           className="inline-flex items-center gap-1 text-faint hover:text-text"
-          title="Command palette (⌘K)"
+          title={`Command palette (${shortcutLabel("K")})`}
           onClick={() => openPalette()}
         >
-          <Command size={11} />
-          <span className="text-[12.5px]">⌘K</span>
+          <span className="text-[12.5px]">{shortcutLabel("K")}</span>
         </button>
         <button
           className="inline-flex items-center gap-1 text-faint hover:text-text"

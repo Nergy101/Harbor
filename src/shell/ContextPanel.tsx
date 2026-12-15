@@ -1,4 +1,5 @@
 //! Right context panel — project, sessions inspector, git actions, worktrees.
+import { fileManagerName } from "@/lib/platform";
 import { timeAgo } from "@/lib/time";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ import {
   RefreshCw,
   TerminalSquare,
   Trash2,
-} from "lucide-react";
+} from "@/shell/icons";
 
 function SessionCards({
   sessions,
@@ -150,10 +151,10 @@ export function ContextPanel() {
             </button>
             <button
               className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
-              title="Reveal in Finder"
-              onClick={() => api.openInTerminal(selectedRoot).catch(() => {})}
+              title={`Reveal in ${fileManagerName()}`}
+              onClick={() => api.revealInFileManager(selectedRoot).catch(() => {})}
             >
-              <ExternalLink size={11} /> Finder
+              <ExternalLink size={11} /> {fileManagerName()}
             </button>
           </div>
         </div>
@@ -316,10 +317,10 @@ export function ContextPanel() {
           </button>
           <button
             className="btn-ghost !py-0.5 !px-2 text-[12.5px] inline-flex items-center gap-1"
-            title="Reveal in Finder"
-            onClick={() => api.openInTerminal(p.path).catch(() => {})}
+            title={`Reveal in ${fileManagerName()}`}
+            onClick={() => api.revealInFileManager(p.path).catch(() => {})}
           >
-            <ExternalLink size={11} /> Finder
+            <ExternalLink size={11} /> {fileManagerName()}
           </button>
         </div>
       </div>

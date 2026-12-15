@@ -3,7 +3,7 @@
 //! to add custom modes (a name + raw CLI args) and delete them again.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus, Search, X } from "lucide-react";
+import { Check, Plus, Search, X } from "@/shell/icons";
 import { api, type HarborConfig, type AgentModesInfo } from "@/lib/tauri";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { useHarbor } from "@/store";

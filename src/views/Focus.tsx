@@ -1,5 +1,7 @@
-//! Focus — 3-pane workbench: Navigator | Tabs+content | ContextPanel.
+//! Focus — 3-pane workbench: [Navigator / Sessions] | Tabs+content | ContextPanel.
 import { Navigator } from "@/shell/Navigator";
+import { SessionsSidebar } from "@/shell/SessionsSidebar";
+import { ResizeHandle } from "@/shell/ResizeHandle";
 import { Tabs } from "@/shell/Tabs";
 import { ContextPanel } from "@/shell/ContextPanel";
 import { Plan } from "@/views/Plan";
@@ -36,15 +38,30 @@ function CenterPane() {
 }
 
 export function Focus() {
-  const { navCollapsed } = useHarbor();
-  // Collapsed: slim left rail just for the "Current" card; expanded: full tree.
-  const gridCls = navCollapsed
-    ? "min-[560px]:grid-cols-[clamp(150px,11vw,185px)_minmax(0,1fr)] min-[900px]:grid-cols-[clamp(150px,11vw,185px)_minmax(0,1fr)_clamp(170px,18vw,300px)]"
-    : "min-[560px]:grid-cols-[clamp(140px,18vw,230px)_minmax(0,1fr)] min-[900px]:grid-cols-[clamp(140px,15vw,230px)_minmax(0,1fr)_clamp(170px,18vw,300px)]";
+  const { navWidth, setNavWidth } = useHarbor();
+  // The sidebar width is user-set (drag its right edge); it is handed to the grid as a CSS variable
+  // so the responsive breakpoints below keep working.
+  const gridCls =
+    "min-[560px]:grid-cols-[var(--nav-w)_minmax(0,1fr)] min-[900px]:grid-cols-[var(--nav-w)_minmax(0,1fr)_clamp(170px,18vw,300px)]";
   return (
-    <div className={`h-full grid min-w-0 min-h-0 grid-cols-1 ${gridCls}`}>
-      <div className="border-r border-border bg-panel/40 h-full overflow-hidden min-w-0 hidden min-[560px]:block">
-        <Navigator />
+    <div
+      className={`h-full grid min-w-0 min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] ${gridCls}`}
+      style={{ "--nav-w": `${navWidth}px` } as React.CSSProperties}
+    >
+      {/* Left sidebar, split in the middle: folders & projects above, running sessions below. */}
+      <div className="relative border-r border-border bg-panel/40 h-full min-w-0 min-h-0 hidden min-[560px]:flex flex-col">
+        {/* Each half is its own positioning box: its content can never push the pane taller than the half. */}
+        <div className="flex-1 basis-0 min-h-0 relative">
+          <div className="absolute inset-0 overflow-hidden">
+            <Navigator />
+          </div>
+        </div>
+        <div className="flex-1 basis-0 min-h-0 relative border-t-2 border-border-strong">
+          <div className="absolute inset-0 overflow-hidden">
+            <SessionsSidebar />
+          </div>
+        </div>
+        <ResizeHandle width={navWidth} onResize={setNavWidth} />
       </div>
       <div className="min-w-0 min-h-0 overflow-hidden">
         <CenterPane />

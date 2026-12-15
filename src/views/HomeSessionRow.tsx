@@ -1,7 +1,9 @@
 //! One running session in the Home Sessions card: state dot + project, state label, Go into / Stop.
-import { ArrowRight, Square } from "lucide-react";
+import { ArrowRight, Square } from "@/shell/icons";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { AgentStateDot, AgentStateLabel, type DotState } from "@/shell/AgentStateDot";
+import { SessionTimes } from "@/shell/SessionTimes";
+import { formatDuration, summarizeWaiting, waitingFor } from "@/lib/sessionStats";
 import { sessionDotState } from "@/lib/agents";
 import type { AgentSession } from "@/lib/tauri";
 
@@ -45,6 +47,7 @@ export function HomeSessionRow({
             <span className="mono text-faint">{session.cli}</span>
             <AgentStateLabel state={state} />
           </span>
+          <SessionTimes session={session} state={state} />
         </span>
       </button>
       <span className="flex items-center gap-1 shrink-0 ml-auto">
@@ -80,10 +83,13 @@ export function SessionCounts({
   const now = Date.now();
   const running = sessions.filter((s) => s.status === "running");
   const perState = new Map<DotState, number>();
+  const waits: (number | null)[] = [];
   for (const s of running) {
     const state = sessionDotState(s, now, Boolean(attention[s.id]));
     perState.set(state, (perState.get(state) ?? 0) + 1);
+    waits.push(waitingFor(s, state, now));
   }
+  const waiting = summarizeWaiting(waits);
   const agentStates: DotState[] = ["needs-attention", "working", "idle"];
   return (
     <span className="flex items-center gap-3 text-[12.5px] text-dim">
@@ -94,6 +100,11 @@ export function SessionCounts({
             {perState.get(state)} <AgentStateLabel state={state} />
           </span>
         ) : null,
+      )}
+      {waiting.count > 0 && (
+        <span className="text-warn" title="Longest an agent has been waiting for you">
+          longest wait {formatDuration(waiting.longestMs)}
+        </span>
       )}
       <span>
         {running.length} session{running.length === 1 ? "" : "s"}

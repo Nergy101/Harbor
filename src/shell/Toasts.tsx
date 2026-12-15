@@ -1,6 +1,6 @@
 //! Bottom-right toast notifications (spawn failures, config saves, rescans…).
 import { useHarbor } from "@/store";
-import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, X } from "@/shell/icons";
 
 export function Toasts() {
   const { toasts, dismissToast } = useHarbor();

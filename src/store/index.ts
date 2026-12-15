@@ -16,6 +16,8 @@ export interface AppNotification {
   cwd: string;
   title: string;
   body: string;
+  /** What the agent is asking, as the last readable lines of its output. */
+  summary?: string[];
   at: number;
   read: boolean;
   /** Still showing as a popup in the top-right corner. */
@@ -38,13 +40,24 @@ export type Mode = "home" | "focus";
 export type Theme = "dark" | "light";
 const THEME_KEY = "harbor.theme";
 
+export const DEFAULT_NAV_WIDTH = 260;
+export const MIN_NAV_WIDTH = 180;
+export const MAX_NAV_WIDTH = 520;
+
+export function clampNavWidth(width: number): number {
+  return Math.min(MAX_NAV_WIDTH, Math.max(MIN_NAV_WIDTH, Math.round(width)));
+}
+
 // ---- UI-state persistence (survives app restarts) ----
 const UI_KEY = "harbor.ui";
 
 interface PersistedUi {
   mode?: Mode;
   focusTab?: HarborState["focusTab"];
-  navCollapsed?: boolean;
+  navWidth?: number;
+  doNotDisturb?: boolean;
+  soundOn?: boolean;
+  aiSummaries?: boolean;
   bookmarks?: string[];
 }
 
@@ -63,7 +76,10 @@ function persistUi(st: HarborState) {
     const p: PersistedUi = {
       mode: st.mode,
       focusTab: st.focusTab,
-      navCollapsed: st.navCollapsed,
+      navWidth: st.navWidth,
+      doNotDisturb: st.doNotDisturb,
+      soundOn: st.soundOn,
+      aiSummaries: st.aiSummaries,
       bookmarks: st.bookmarks,
     };
     localStorage.setItem(UI_KEY, JSON.stringify(p));
@@ -111,8 +127,9 @@ interface HarborState {
   /** Focus view's left pane (Navigator) collapsed to just the "Current" card.
    *  Auto-collapses whenever you open a project / root / session in Focus; the
    *  user can expand it with the toggle to pick something else. */
-  navCollapsed: boolean;
-  setNavCollapsed: (collapsed: boolean) => void;
+  /** Width in px of the Focus sidebar (folders + sessions); dragged by the user. */
+  navWidth: number;
+  setNavWidth: (width: number) => void;
 
   projects: ProjectInfo[];
   setProjects: (p: ProjectInfo[]) => void;
@@ -180,7 +197,7 @@ interface HarborState {
 
   // In-app notification centre (agent needs attention …).
   notifications: AppNotification[];
-  pushNotification: (n: Pick<AppNotification, "sessionId" | "cwd" | "title" | "body">) => void;
+  pushNotification: (n: Pick<AppNotification, "sessionId" | "cwd" | "title" | "body" | "summary">, options?: { silent?: boolean }) => void;
   /** Hide the popup but keep the entry in the notification list. */
   dismissNotificationPopup: (id: number) => void;
   markNotificationsRead: () => void;
@@ -189,6 +206,17 @@ interface HarborState {
   discardAllNotifications: () => void;
   /** Drop notifications (and attention flags) of sessions that are no longer running. */
   discardNotificationsOfEndedSessions: (runningSessionIds: ReadonlySet<number>) => void;
+  /** Mute popups, system notifications and sound (alerts still collect in the list). */
+  doNotDisturb: boolean;
+  setDoNotDisturb: (on: boolean) => void;
+  soundOn: boolean;
+  setSoundOn: (on: boolean) => void;
+  /** Let the project's agent write notification summaries and session titles (sends terminal text to that agent). */
+  aiSummaries: boolean;
+  setAiSummaries: (on: boolean) => void;
+  /** Session id → unix ms until which its alerts are silent. */
+  snoozedUntil: Record<number, number>;
+  snoozeSession: (sessionId: number, until: number) => void;
   notificationsPanelOpen: boolean;
   setNotificationsPanelOpen: (open: boolean) => void;
   /** Sessions (running agent CLIs) that went quiet while you weren't looking. */
@@ -206,10 +234,10 @@ export const useHarbor = create<HarborState>((set, get) => ({
   },
 
   mode: persistedUi.mode === "focus" ? "focus" : "home",
-  setMode: (mode) => set((st) => ({ mode, navCollapsed: mode === "focus" ? true : st.navCollapsed })),
+  setMode: (mode) => set({ mode }),
 
-  navCollapsed: persistedUi.navCollapsed ?? true,
-  setNavCollapsed: (navCollapsed) => set({ navCollapsed }),
+  navWidth: clampNavWidth(persistedUi.navWidth ?? DEFAULT_NAV_WIDTH),
+  setNavWidth: (width) => set({ navWidth: clampNavWidth(width) }),
 
   projects: [],
   setProjects: (projects) => set({ projects }),
@@ -219,7 +247,6 @@ export const useHarbor = create<HarborState>((set, get) => ({
     set((st) => ({
       selectedProject,
       selectedRoot: null,
-      navCollapsed: selectedProject ? true : st.navCollapsed,
       mode: selectedProject || st.selectedRoot ? "focus" : "home",
       // Switching to a different project drops the remembered focus session
       // (it belonged to the old project). Same-tick callers that set a new
@@ -237,7 +264,6 @@ export const useHarbor = create<HarborState>((set, get) => ({
       return {
         selectedRoot,
         selectedProject: null,
-        navCollapsed: selectedRoot ? true : st.navCollapsed,
         mode: selectedRoot ? "focus" : st.selectedProject ? "focus" : "home",
         focusSessionId: same ? st.focusSessionId : null,
       };
@@ -272,7 +298,7 @@ export const useHarbor = create<HarborState>((set, get) => ({
 
   focusSessionId: null,
   setFocusSessionId: (focusSessionId) =>
-    set((st) => ({ focusSessionId, navCollapsed: focusSessionId != null ? true : st.navCollapsed })),
+    set({ focusSessionId }),
 
   toasts: [],
   pushToast: (text, kind = "info") =>
@@ -299,10 +325,10 @@ export const useHarbor = create<HarborState>((set, get) => ({
   setWatchedSessionId: (watchedSessionId) => set({ watchedSessionId }),
 
   notifications: [],
-  pushNotification: (n) =>
+  pushNotification: (n, options) =>
     set((st) => {
       const id = (st.notifications[0]?.id ?? 0) + 1;
-      const entry: AppNotification = { ...n, id, at: Date.now(), read: false, popup: true };
+      const entry: AppNotification = { ...n, id, at: Date.now(), read: false, popup: !options?.silent };
       return { notifications: [entry, ...st.notifications].slice(0, MAX_NOTIFICATIONS) };
     }),
   dismissNotificationPopup: (id) =>
@@ -323,6 +349,14 @@ export const useHarbor = create<HarborState>((set, get) => ({
       for (const id of stale) delete attentionSessionIds[Number(id)];
       return { notifications, attentionSessionIds };
     }),
+  doNotDisturb: persistedUi.doNotDisturb ?? false,
+  setDoNotDisturb: (doNotDisturb) => set({ doNotDisturb }),
+  soundOn: persistedUi.soundOn ?? false,
+  setSoundOn: (soundOn) => set({ soundOn }),
+  aiSummaries: persistedUi.aiSummaries ?? true,
+  setAiSummaries: (aiSummaries) => set({ aiSummaries }),
+  snoozedUntil: {},
+  snoozeSession: (sessionId, until) => set((st) => ({ snoozedUntil: { ...st.snoozedUntil, [sessionId]: until } })),
   notificationsPanelOpen: false,
   setNotificationsPanelOpen: (notificationsPanelOpen) => set({ notificationsPanelOpen }),
   attentionSessionIds: {},

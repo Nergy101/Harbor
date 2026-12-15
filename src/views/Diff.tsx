@@ -3,7 +3,7 @@
 //! the selected file, colored by add/del/context.
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileDiff as FileDiffIcon, GitCompare, RefreshCw } from "lucide-react";
+import { FileDiff as FileDiffIcon, GitCompare, RefreshCw } from "@/shell/icons";
 import { api, type DiffFile } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { Spinner } from "@/shell/BentoCard";

@@ -2,17 +2,21 @@
 //! Sections: Bookmarked → Folders (per-root tracker/agent config) → Agents → Board → Stats.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Star, Zap, Settings2 } from "lucide-react";
+import { Bookmark, ChevronDown, ChevronRight, Zap } from "@/shell/icons";
 import { api, type AgentSession, type ProjectInfo, type RootConfig } from "@/lib/tauri";
 import { useHarbor } from "@/store";
 import { BentoCard, Spinner } from "@/shell/BentoCard";
 import { AddRootButton } from "@/shell/AddRootButton";
 import { HomeOverview } from "@/views/HomeOverview";
 import { HomeQuickActions } from "@/views/HomeQuickActions";
+import { HomeLoading } from "@/views/HomeLoading";
 import { HomeWorktrees } from "@/views/HomeWorktrees";
 import { HomePrs } from "@/views/HomePrs";
 import { AgentLogo } from "@/shell/AgentLogo";
-import { ProjectRow } from "@/views/HomeProjectRow";
+import { describeCounts } from "@/lib/projectCounts";
+import { arrangeProjects, DEFAULT_PROJECT_VIEW, isFiltering, matchesView, type ProjectView } from "@/lib/projectView";
+import { ProjectFilterBar } from "@/views/HomeProjectFilter";
+import { BookmarkToggle, ProjectRow } from "@/views/HomeProjectRow";
 import { HomeSessionRow, SessionCounts } from "@/views/HomeSessionRow";
 import { StopAllButton } from "@/views/HomeStopAll";
 import { goIntoSession } from "@/lib/goIntoSession";
@@ -22,7 +26,7 @@ import {
   agentForRoot,
   sessionBelongsTo,
   sessionDotState,
-  sessionRank,
+  rankRunningSessions,
 } from "@/lib/agents";
 
 const TRACKERS = ["linear", "azure-devops", "github"];
@@ -95,6 +99,7 @@ export function Home() {
   const qc = useQueryClient();
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [expandedList, setExpandedList] = useState<Record<string, boolean>>({});
+  const [projectView, setProjectView] = useState<ProjectView>(DEFAULT_PROJECT_VIEW);
   const [agentsExpanded, setAgentsExpanded] = useState(false);
   const agentCols = useAgentCols();
 
@@ -157,8 +162,8 @@ export function Home() {
 
   const bookmarked = bookmarks
     .map((path) => projects.find((p) => p.path === path))
-    .filter((p): p is ProjectInfo => !!p);
-  // Bookmarked folder roots (starred chips in Folders).
+    .filter((p): p is ProjectInfo => !!p && matchesView(p, projectView));
+  // Bookmarked folder roots.
   const bookmarkedRoots = bookmarks.filter(
     (path) => projects.some((p) => p.root === path) && !projects.some((p) => p.path === path),
   );
@@ -182,14 +187,17 @@ export function Home() {
       key,
       abs: match ?? key,
       config: cfg!.roots[key],
-      projects: match ? byRoot.get(match)! : [],
+      projects: match ? arrangeProjects(byRoot.get(match)!, projectView) : [],
     });
   }
   for (const abs of byRoot.keys()) {
     if (!seenRoots.has(abs)) {
-      rootEntries.push({ key: abs, abs, config: null, projects: byRoot.get(abs)! });
+      rootEntries.push({ key: abs, abs, config: null, projects: arrangeProjects(byRoot.get(abs)!, projectView) });
     }
   }
+
+  const filtering = isFiltering(projectView);
+  const visibleEntries = filtering ? rootEntries.filter((entry) => entry.projects.length > 0) : rootEntries;
 
   // "Open a session in this folder root" — spawns a shell in the root dir and
   // jumps straight into Sessions of that root (root scoped).
@@ -241,6 +249,9 @@ export function Home() {
     }
   };
 
+  // First load: one spinner for the whole page instead of one per card.
+  if (scanLoading || cfgLoading) return <HomeLoading />;
+
   return (
     <div className="h-full overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full max-w-[1600px] mx-auto">
@@ -273,11 +284,7 @@ export function Home() {
               const now = Date.now();
               const stateOf = (s: AgentSession) =>
                 sessionDotState(s, now, Boolean(attentionSessionIds[s.id]));
-              const compareSessionsForHome = (a: AgentSession, b: AgentSession) =>
-                sessionRank(stateOf(a)) - sessionRank(stateOf(b));
-              const running = (sessions ?? [])
-                .filter((s) => s.status === "running")
-                .sort(compareSessionsForHome);
+              const running = rankRunningSessions(sessions ?? [], now, attentionSessionIds).map((r) => r.session);
               if (running.length === 0) {
                 return <p className="text-dim text-[14px]">No sessions running.</p>;
               }
@@ -343,11 +350,14 @@ export function Home() {
           loading={scanLoading || bookmarksLoading}
           action={
             <span className="text-[12.5px] text-dim">
-              {bookmarked.length + bookmarkedRoots.length} of {projects.length} projects
+              {bookmarked.length + bookmarkedRoots.length} of {describeCounts(projects)}
               {bookmarkedRoots.length > 0 ? ` · ${bookmarkedRoots.length} folder${bookmarkedRoots.length === 1 ? "" : "s"}` : ""}
             </span>
           }
         >
+          {!scanLoading && !bookmarksLoading && bookmarks.length > 0 && (
+            <ProjectFilterBar view={projectView} onChange={setProjectView} />
+          )}
           {scanLoading || bookmarksLoading ? (
             <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-3 gap-y-2">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -359,7 +369,9 @@ export function Home() {
             </div>
           ) : bookmarked.length === 0 && bookmarkedRoots.length === 0 ? (
             <p className="text-dim text-[14px] py-1">
-              Star a project or folder in Folders to pin it here for quick access.
+              {bookmarks.length > 0
+                ? "No bookmarked project matches these filters."
+                : "Hover a project or folder in Folders and click its bookmark to pin it here for quick access."}
             </p>
           ) : (
             <>
@@ -369,20 +381,15 @@ export function Home() {
                   <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-3 gap-y-2">
                     {bookmarkedRoots.map((abs) => {
                       const label = abs.replace(/^\/Users\/[^/]+/, "~");
+                      const countsLabel = describeCounts(projects.filter((p) => p.root === abs));
                       return (
-                        <div key={abs} className="flex items-center gap-1.5 group min-w-0">
-                          <button
-                            className="p-1 rounded-sm text-warn hover:text-warn transition-colors shrink-0"
-                            title="Remove bookmark — drops this folder from the Bookmarked card"
-                            onClick={() => onToggleBookmark(abs)}
-                          >
-                            <Star size={14} className="fill-warn text-warn" />
-                          </button>
-                          <button
-                            className="group/name flex items-center gap-2.5 flex-1 min-w-0 min-h-[42px] text-left px-2.5 py-2 rounded-sm bg-panel2/30 border border-border/70 hover:bg-panel2 hover:border-border-strong transition-colors"
-                            title={`Open a shell session in ${abs}`}
-                            onClick={() => openRootSession(abs)}
-                          >
+                        <button
+                          key={abs}
+                          className="group/name flex flex-col justify-center gap-1.5 min-w-0 min-h-[64px] text-left px-3 py-2 rounded-md bg-panel2/30 border border-border/70 hover:bg-panel2 hover:border-border-strong hover:shadow-sm transition-colors"
+                          title={`Open a shell session in ${abs}`}
+                          onClick={() => openRootSession(abs)}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
                             {/* Agent chip: starts a new agent session in the folder root */}
                             <span
                               role="button"
@@ -399,9 +406,12 @@ export function Home() {
                             <span className="mono text-[14.5px] text-text2 truncate group-hover/name:underline underline-offset-2 decoration-accent/70">
                               {label}
                             </span>
-                            <span className="ml-auto text-[12px] text-faint shrink-0">folder</span>
-                          </button>
-                        </div>
+                            <BookmarkToggle what="folder" bookmarked onToggle={() => onToggleBookmark(abs)} />
+                          </span>
+                          <span className="text-[12px] text-faint">
+                            Folder · {countsLabel}
+                          </span>
+                        </button>
                       );
                     })}
                   </div>
@@ -438,27 +448,9 @@ export function Home() {
         <BentoCard
           title="Folders"
           className="md:col-span-2 min-w-0"
-          loading={scanLoading || cfgLoading}
           action={<AddRootButton compact />}
         >
-          {scanLoading || cfgLoading ? (
-            <ul className="space-y-3">
-              {Array.from({ length: 2 }).map((_, i) => (
-                <li key={i} className="rounded-sm border border-border/70 bg-panel2/40 p-2">
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <Spinner size={11} />
-                    <div className="h-2.5 w-24 rounded bg-panel2 animate-pulse" />
-                    <div className="h-2.5 w-16 rounded bg-panel2 animate-pulse ml-auto" />
-                  </div>
-                  <div className="grid grid-cols-2 min-[1050px]:grid-cols-4 gap-1.5">
-                    {Array.from({ length: 4 }).map((_, j) => (
-                      <div key={j} className="h-2.5 rounded bg-panel2/70 animate-pulse" />
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : rootEntries.length === 0 ? (
+          {rootEntries.length === 0 ? (
             <div className="py-2 flex flex-col items-start gap-2">
               <p className="text-dim text-[14px]">
                 No folders yet — add a directory that contains git projects.
@@ -467,42 +459,39 @@ export function Home() {
             </div>
           ) : (
             <>
-            {/* Folder-root chips: click → open a shell session in that folder root;
-                star → bookmark the folder root. */}
+            {/* Folder-root chips: click → open a shell session in that folder root. Bookmarked
+                folders get an amber outline; the bookmark itself is toggled in the folder header below. */}
             <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
               {rootEntries.map(({ key, abs }) => {
-                const starred = bookmarks.includes(abs);
+                const bookmarkedFolder = bookmarks.includes(abs);
                 const label = key.replace(/^~\//, "") === key ? key.replace(/^\/Users\/[^/]+/, "~") : key;
                 return (
                   <span
                     key={`chip-${abs}`}
                     className={`inline-flex items-center rounded-full border transition-colors ${
-                      starred
+                      bookmarkedFolder
                         ? "border-warn/50 bg-warn/10"
                         : "border-border bg-panel2/50 hover:border-accent/40"
                     }`}
                   >
                     <button
-                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-[13px] text-text2 hover:text-accent"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[13px] text-text2 hover:text-accent"
                       title={`Open a shell session in ${abs}`}
                       onClick={() => openRootSession(abs)}
                     >
                       <AgentLogo agent={cfg ? agentForRoot(cfg, abs) : null} size={14} className="shrink-0" />
                       <span className="mono truncate">{label}</span>
                     </button>
-                    <button
-                      className="p-1 pr-2 rounded-full text-faint hover:text-warn transition-colors"
-                      title={starred ? `Remove bookmark (${abs})` : `Bookmark folder ${abs}`}
-                      onClick={() => onToggleBookmark(abs)}
-                    >
-                      <Star size={13} className={starred ? "fill-warn text-warn" : ""} />
-                    </button>
                   </span>
                 );
               })}
             </div>
+            <ProjectFilterBar view={projectView} onChange={setProjectView} />
+            {filtering && visibleEntries.length === 0 && (
+              <p className="text-dim text-[13.5px] py-1">No project matches these filters.</p>
+            )}
             <ul className="space-y-3">
-              {rootEntries.map(({ key, abs, config, projects: list }) => {
+              {visibleEntries.map(({ key, abs, config, projects: list }) => {
                 const open = expandedFolders[key] ?? true;
                 const showAll = expandedList[key] ?? false;
                 const shown = showAll ? list : list.slice(0, 8);
@@ -510,7 +499,7 @@ export function Home() {
                   <li key={key} className="rounded-sm border border-border bg-panel2/40">
                     <div className="flex items-center gap-2 px-2.5 py-2 flex-wrap">
                       <button
-                        className="flex items-center gap-1.5 text-left min-w-0"
+                        className="group/name flex items-center gap-1.5 text-left min-w-0"
                         onClick={() =>
                           setExpandedFolders((e) => ({ ...e, [key]: !(e[key] ?? true) }))
                         }
@@ -521,8 +510,9 @@ export function Home() {
                         />
                         <AgentLogo agent={cfg ? agentForRoot(cfg, abs) : null} size={16} className="shrink-0" />
                         <span className="mono text-[14.5px] text-text2 truncate">{key}</span>
+                        <BookmarkToggle what="folder" bookmarked={bookmarks.includes(abs)} onToggle={() => onToggleBookmark(abs)} />
                         <span className="text-faint text-[13px]">
-                          {list.length} {list.length === 1 ? "project" : "projects"}
+                          {describeCounts(list)}
                         </span>
                       </button>
                       <span className="ml-auto flex items-center gap-1.5 flex-wrap">
@@ -605,7 +595,7 @@ export function Home() {
                               setExpandedList((e) => ({ ...e, [key]: !showAll }))
                             }
                           >
-                            <Settings2 size={13} />
+                            <ChevronDown size={13} className={`transition-transform ${showAll ? "rotate-180" : ""}`} />
                             {showAll ? "Show fewer" : `Show all ${list.length}`}
                           </button>
                         )}
@@ -651,15 +641,8 @@ export function Home() {
         <HomeOverview projects={projects} scanLoading={scanLoading} />
 
         {/* Quick actions — sits next to Stacks (same row on md+) */}
-        <BentoCard title="Quick actions" className="min-w-0" loading={scanLoading}>
-          {scanLoading ? (
-            <div className="flex items-center gap-2 py-1">
-              <Spinner size={12} />
-              <div className="h-2.5 w-40 rounded bg-panel2 animate-pulse" />
-            </div>
-          ) : (
-            <HomeQuickActions projects={projects} />
-          )}
+        <BentoCard title="Quick actions" className="min-w-0">
+          <HomeQuickActions projects={projects} />
         </BentoCard>
 
         {/* Pull requests — open PRs across projects, with bot-PR fix buttons */}

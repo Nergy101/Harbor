@@ -1,10 +1,12 @@
 //! In-app notification centre: top-right popups for new notifications and a bell with the history.
 import { useEffect } from "react";
-import { Bell, BellRing, X } from "lucide-react";
+import { AlarmClock, Bell, Sparkles, BellOff, BellRing, Volume2, VolumeX, X } from "@/shell/icons";
+import { QuestionSummary, QuickReply } from "@/shell/QuickReply";
+import { SNOOZE_MS } from "@/lib/alerting";
 import { useHarbor, type AppNotification } from "@/store";
 import { goIntoSession } from "@/lib/goIntoSession";
 
-const POPUP_MS = 3_000;
+const POPUP_MS = 5_000;
 const MAX_POPUPS = 3;
 
 function openNotification(n: AppNotification) {
@@ -21,6 +23,10 @@ function timeAgo(at: number): string {
 
 function Popup({ n }: { n: AppNotification }) {
   const dismiss = useHarbor((s) => s.dismissNotificationPopup);
+  const snooze = () => {
+    useHarbor.getState().snoozeSession(n.sessionId, Date.now() + SNOOZE_MS);
+    dismiss(n.id);
+  };
   return (
     <div
       role="alert"
@@ -37,10 +43,17 @@ function Popup({ n }: { n: AppNotification }) {
         >
           Go into session
         </button>
+        <QuestionSummary lines={n.summary} />
+        <QuickReply sessionId={n.sessionId} notificationId={n.id} />
       </div>
-      <button className="text-faint hover:text-text" onClick={() => dismiss(n.id)} title="Dismiss">
-        <X size={13} />
-      </button>
+      <span className="flex flex-col items-center gap-1.5">
+        <button className="text-faint hover:text-text" onClick={() => dismiss(n.id)} title="Dismiss">
+          <X size={13} />
+        </button>
+        <button className="text-faint hover:text-text" onClick={snooze} title="Snooze this session's alerts for 30 minutes">
+          <AlarmClock size={13} />
+        </button>
+      </span>
       {/* Running-out bottom border: closes the popup when it has emptied; hovering pauses it. */}
       <div
         className="popup-countdown-bar absolute bottom-0 left-0 h-[3px] w-full bg-warn"
@@ -82,6 +95,10 @@ function NotificationItem({ n }: { n: AppNotification }) {
         <div className="text-[13px] text-muted truncate">{n.body}</div>
         <div className="text-[12px] text-faint mt-0.5">{timeAgo(n.at)}</div>
       </button>
+      <div className="pl-4 pr-10 pb-3 -mt-1">
+        <QuestionSummary lines={n.summary} />
+        <QuickReply sessionId={n.sessionId} notificationId={n.id} />
+      </div>
       <button
         className="absolute top-2.5 right-2.5 p-1 rounded-sm text-faint hover:text-text hover:bg-panel"
         onClick={() => discard(n.id)}
@@ -90,6 +107,44 @@ function NotificationItem({ n }: { n: AppNotification }) {
         <X size={14} />
       </button>
     </li>
+  );
+}
+
+/** Do-not-disturb and sound switches. */
+function AlertToggles() {
+  const { doNotDisturb, setDoNotDisturb, soundOn, setSoundOn, aiSummaries, setAiSummaries } = useHarbor();
+  const base = "p-1.5 rounded-sm transition-colors hover:bg-panel2";
+  return (
+    <>
+      <button
+        className={`${base} ${doNotDisturb ? "text-warn" : "text-faint hover:text-text"}`}
+        onClick={() => setDoNotDisturb(!doNotDisturb)}
+        aria-pressed={doNotDisturb}
+        title={doNotDisturb ? "Do not disturb is on — alerts are only collected here" : "Do not disturb: silence popups, system notifications and sound"}
+      >
+        <BellOff size={15} />
+      </button>
+      <button
+        className={`${base} ${soundOn ? "text-accent" : "text-faint hover:text-text"}`}
+        onClick={() => setSoundOn(!soundOn)}
+        aria-pressed={soundOn}
+        title={soundOn ? "Sound on — click to mute" : "Play a chime when an agent needs attention"}
+      >
+        {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+      </button>
+      <button
+        className={`${base} ${aiSummaries ? "text-accent" : "text-faint hover:text-text"}`}
+        onClick={() => setAiSummaries(!aiSummaries)}
+        aria-pressed={aiSummaries}
+        title={
+          aiSummaries
+            ? "Agent-written summaries and session titles are on — the project's agent sees the terminal text. Click to turn off"
+            : "Let the project's agent write short summaries and session titles (sends terminal text to that agent)"
+        }
+      >
+        <Sparkles size={15} />
+      </button>
+    </>
   );
 }
 
@@ -117,6 +172,7 @@ export function NotificationPanel() {
           Notifications <span className="text-faint font-normal">({notifications.length})</span>
         </span>
         <div className="flex items-center gap-1.5">
+          <AlertToggles />
           {notifications.length > 0 && (
             <button className="btn-ghost !py-1" onClick={discardAll} title="Remove every notification from the list">
               Discard all
@@ -149,6 +205,7 @@ export function NotificationBell() {
   const open = useHarbor((s) => s.notificationsPanelOpen);
   const setOpen = useHarbor((s) => s.setNotificationsPanelOpen);
   const unread = useHarbor((s) => s.notifications.filter((n) => !n.read).length);
+  const doNotDisturb = useHarbor((s) => s.doNotDisturb);
 
   return (
     <button
@@ -160,7 +217,7 @@ export function NotificationBell() {
       onClick={() => setOpen(!open)}
       title="Notifications — agents that need your attention"
     >
-      <Bell size={15} />
+      {doNotDisturb ? <BellOff size={15} className="text-warn" /> : <Bell size={15} />}
       {unread > 0 && (
         <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-warn text-bg text-[11px] font-semibold leading-4 text-center">
           {unread}

@@ -3,6 +3,7 @@
 //! Auto-collapses to a compact "Current" card whenever you open a project,
 //! root or session (so the content gets the room). Expanding shows the full
 //! tree to pick something else.
+import { describeCounts } from "@/lib/projectCounts";
 import { useMemo, useState } from "react";
 import {
   ChevronRight,
@@ -14,7 +15,8 @@ import {
   ArrowUp,
   ArrowDown,
   SquareTerminal,
-} from "lucide-react";
+  Split,
+} from "@/shell/icons";
 import { useHarbor } from "@/store";
 import { useQuery } from "@tanstack/react-query";
 import { api, type ProjectInfo, type WorktreeInfo } from "@/lib/tauri";
@@ -37,8 +39,8 @@ function shortPath(abs: string): string {
 
 /** Compact indicator of where you are: the currently open project or folder root
  *  with a few simple stats. Sits at the top of the Navigator in both states. */
-function CurrentCard({ onToggle }: { onToggle: () => void }) {
-  const { projects, selectedProject, selectedRoot, navCollapsed, setNavCollapsed } = useHarbor();
+function CurrentCard() {
+  const { projects, selectedProject, selectedRoot } = useHarbor();
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const { data: sessions } = useQuery({
     queryKey: ["sessions"],
@@ -84,9 +86,7 @@ function CurrentCard({ onToggle }: { onToggle: () => void }) {
     const root = selectedRoot!;
     const rootKey = rootEntryForRoot(cfg, root)?.[0] ?? shortPath(root);
     title = rootKey;
-    sub = `${projects.filter((p) => p.root === root).length} project${
-      projects.filter((p) => p.root === root).length === 1 ? "" : "s"
-    }`;
+    sub = describeCounts(projects.filter((p) => p.root === root));
     logo = cfg ? agentForRoot(cfg, root) : null;
     const mine = sessionsForRoot(running, root, allPaths);
     const agents = mine.filter((s) => isAgentCli(s.cli)).length;
@@ -118,19 +118,8 @@ function CurrentCard({ onToggle }: { onToggle: () => void }) {
         <span className="text-[10.5px] uppercase tracking-[0.08em] text-faint font-semibold">
           Current
         </span>
-        <button
-          className="ml-auto p-0.5 rounded-sm text-faint hover:text-text hover:bg-panel2 transition-colors"
-          title={navCollapsed ? "Show folders" : "Hide folders"}
-          onClick={onToggle}
-        >
-          {navCollapsed ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
-        </button>
       </div>
-      <button
-        className="w-full text-left rounded-sm border border-border/70 bg-panel2/50 px-2 py-1.5 hover:border-accent/40 transition-colors"
-        title={navCollapsed ? "Show folders" : "Hide folders"}
-        onClick={() => setNavCollapsed(!navCollapsed)}
-      >
+      <div className="w-full text-left rounded-sm border border-border/70 bg-panel2/50 px-2 py-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <AgentLogo agent={logo} size={15} className="shrink-0" />
           <span className="mono text-[13.5px] text-text truncate">{title}</span>
@@ -149,7 +138,7 @@ function CurrentCard({ onToggle }: { onToggle: () => void }) {
             ))}
           </div>
         )}
-      </button>
+      </div>
     </div>
   );
 }
@@ -161,8 +150,6 @@ export function Navigator() {
     selectedRoot,
     selectProject,
     selectRoot,
-    navCollapsed,
-    setNavCollapsed,
   } = useHarbor();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -188,7 +175,7 @@ export function Navigator() {
     const out: Row[] = [];
     for (const [root, projs] of Object.entries(byRoot)) {
       out.push({ kind: "root", root, h: 37 });
-      if (!navCollapsed && (expanded[root] ?? true)) {
+      if (expanded[root] ?? true) {
         for (const p of projs) {
           out.push({ kind: "project", p, h: 31 });
           if (selectedProject?.path === p.path) {
@@ -198,13 +185,13 @@ export function Navigator() {
       }
     }
     return out;
-  }, [byRoot, navCollapsed, expanded, selectedProject, worktrees]);
+  }, [byRoot, expanded, selectedProject, worktrees]);
 
   const virt = useVirtualList(rows, (r) => r.h);
 
   return (
-    <div className="h-full flex flex-col min-h-0 text-[14px]" data-nav-collapsed={navCollapsed ? "1" : "0"}>
-      <CurrentCard onToggle={() => setNavCollapsed(!navCollapsed)} />
+    <div className="h-full flex flex-col min-h-0 text-[14px]">
+      <CurrentCard />
         <div ref={virt.ref} className="flex-1 min-h-0 overflow-y-auto p-2">
           <div style={{ height: virt.total, position: "relative" }}>
           {virt.rows.map((r) => {
@@ -220,24 +207,12 @@ export function Navigator() {
                   >
                     <button
                       className="shrink-0 px-1 py-2 text-faint hover:text-text transition-colors"
-                      title={
-                        navCollapsed
-                          ? "Show folders and projects"
-                          : expanded[root] ?? true
-                            ? "Collapse folder"
-                            : "Expand folder"
-                      }
-                      onClick={() => {
-                        if (navCollapsed) {
-                          setNavCollapsed(false);
-                          return;
-                        }
-                        setExpanded((e) => ({ ...e, [root]: !(e[root] ?? true) }));
-                      }}
+                      title={expanded[root] ?? true ? "Collapse folder" : "Expand folder"}
+                      onClick={() => setExpanded((e) => ({ ...e, [root]: !(e[root] ?? true) }))}
                     >
                       <ChevronRight
                         size={14}
-                        className={`transition-transform ${!navCollapsed && (expanded[root] ?? true) ? "rotate-90" : ""}`}
+                        className={`transition-transform ${expanded[root] ?? true ? "rotate-90" : ""}`}
                       />
                     </button>
                     <button
@@ -271,8 +246,8 @@ export function Navigator() {
             }
             const w = r.item.w;
             return (
-              <div key={w.path} style={top} className="flex items-center gap-1.5 ml-6 px-3 py-1 text-faint">
-                <GitBranch size={12} />
+              <div key={w.path} style={top} className="flex items-center gap-1.5 ml-6 px-3 py-1 text-faint" title="Git worktree">
+                <Split size={12} className="text-accent" />
                 <span className="mono text-[13px] truncate">{w.branch}</span>
               </div>
             );

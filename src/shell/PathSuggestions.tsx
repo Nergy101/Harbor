@@ -1,5 +1,5 @@
 //! Dropdown of path matches shown under a field while Tab-completing.
-import { File, Folder } from "lucide-react";
+import { File, Folder } from "@/shell/icons";
 import type { PathCompletion } from "@/lib/tauri";
 import type { Suggestions } from "@/shell/usePathCompletion";
 

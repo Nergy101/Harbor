@@ -12,7 +12,14 @@ export interface ProjectInfo {
   behind: number;
   last_commit: string | null;
   last_commit_ts: number | null;
+  /** Newest commit or uncommitted file (unix seconds); absent on rows cached by older versions. */
+  last_change_ts?: number | null;
+  /** Primary (headline) stack. */
   stack: string | null;
+  /** Every technology found, primary first. Empty for projects cached before multi-stack support. */
+  stacks?: string[];
+  /** A linked git worktree rather than a main checkout. */
+  is_worktree?: boolean;
 }
 
 export interface ScanResult {
@@ -53,6 +60,8 @@ export interface AgentSession {
   goal: string | null;
   /** Unix ms of the last PTY output (spawn time until the first chunk). */
   last_output_at: number;
+  /** Claude conversation this session is pinned to; restarts resume exactly it. */
+  conversation_id?: string | null;
 }
 
 export interface PathCompletion {
@@ -145,6 +154,7 @@ export interface SavedSession {
   cwd: string;
   goal: string | null;
   started_at: number;
+  conversation_id?: string | null;
 }
 
 export interface BoardCard {
@@ -271,6 +281,7 @@ export const api = {
     invoke<void>("session_resize", { id, rows, cols }),
   killSession: (id: number) => invoke<void>("kill_session", { id }),
   openInTerminal: (path: string) => invoke<void>("open_in_terminal", { path }),
+  revealInFileManager: (path: string) => invoke<void>("reveal_in_file_manager", { path }),
   openInEditor: (path: string, editor?: string) => invoke<void>("open_in_editor", { path, editor }),
   getConfigText: () => invoke<string>("get_config_text"),
   saveConfigText: (text: string) => invoke<void>("save_config_text", { text }),
@@ -304,6 +315,10 @@ export const api = {
   clearHistory: () => invoke<void>("clear_history"),
   listPresets: () => invoke<CommandPreset[]>("list_presets"),
   setPresets: (presets: CommandPreset[]) => invoke<void>("set_presets", { presets }),
+  summarizeTerminal: (cli: string, kind: "question" | "title", screen: string) =>
+    invoke<string>("summarize_terminal", { cli, kind, screen }),
+  resumeConversation: (cli: string, cwd: string, conversationId: string) =>
+    invoke<number>("resume_conversation", { cli, cwd, conversationId }),
   resumeSession: (cli: string, cwd: string, fork: boolean) =>
     invoke<number>("resume_session", { cli, cwd, fork }),
   setIntegration: (name: string, enabled: boolean) =>

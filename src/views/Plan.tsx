@@ -6,7 +6,7 @@
 //!     mode and opens Sessions.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sparkles, Ticket, Play, Loader2, GitBranch } from "lucide-react";
+import { Sparkles, Ticket, Play, Loader2, GitBranch } from "@/shell/icons";
 import { api, type BeginWorkResult, type TicketResult } from "@/lib/tauri";
 import { PathSuggestions } from "@/shell/PathSuggestions";
 import { usePathCompletion } from "@/shell/usePathCompletion";

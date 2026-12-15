@@ -12,6 +12,7 @@ import { ErrorBoundary } from "@/shell/ErrorBoundary";
 import { Cheatsheet } from "@/shell/Cheatsheet";
 import { HintLayer } from "@/shell/HintLayer";
 import { NotificationPanel, NotificationPopups } from "@/shell/Notifications";
+import { useAutoTitles } from "@/shell/useAutoTitles";
 import { useAgentAttention } from "@/shell/useAgentAttention";
 import { useSessionPersistence } from "@/shell/useSessionPersistence";
 import { useHarbor } from "@/store";
@@ -21,6 +22,7 @@ export default function App() {
   const { mode, setMode, setProjects } = useHarbor();
   const qc = useQueryClient();
   useAgentAttention();
+  useAutoTitles();
   useSessionPersistence();
 
   // Live project updates from the Rust watcher.
@@ -67,12 +69,17 @@ export default function App() {
         e.preventDefault();
         useHarbor.getState().setCheatsheetOpen(!useHarbor.getState().cheatsheetOpen);
       }
-      // ⌘T → "New shell in…" and ⌘Y → "New agent in…": open the command palette
-      // straight on its second-stage target picker (folder root or project).
+      // ⌘T → new shell, ⌘Y → new agent. In the Sessions tab they open the tab right away
+      // (in the current project / folder); elsewhere they open the command palette on its
+      // target picker ("New shell in…" / "New agent in…") to choose where.
       const k = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (k === "t" || k === "y")) {
         e.preventDefault();
-        useHarbor.getState().openPalette(k === "t" ? "new-shell" : "new-agent");
+        const st = useHarbor.getState();
+        const inSessions = st.mode === "focus" && st.focusTab === "sessions";
+        const openDirectly = k === "t" ? st.sessionActions.newShell : st.sessionActions.newAgent;
+        if (inSessions && openDirectly) openDirectly();
+        else st.openPalette(k === "t" ? "new-shell" : "new-agent");
       }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
