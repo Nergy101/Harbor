@@ -198,6 +198,18 @@ export function HomePrs({ projects }: { projects: ProjectInfo[] }) {
     }
   };
 
+  /** "Fix all" for one project: one agent session in that repo that looks at
+   *  every open PR of the project at once. */
+  const fixProject = async (g: { repo: string; name: string; items: PrInfo[] }) => {
+    if (busyKey || g.items.length === 0) return;
+    const project = projects.find((p) => p.path === g.repo);
+    await spawnPrAgent(g.repo, g.items.map(prContext).join("\n"), {
+      project: project ?? undefined,
+      busyKey: `proj:${g.repo}`,
+      label: `all ${g.items.length} PR${g.items.length === 1 ? "" : "s"} in ${g.name}`,
+    });
+  };
+
   /** Per-PR "Fix": one agent session in that project's repo for this PR. */
   const fixOne = async (pr: PrInfo) => {
     const project = projects.find((p) => p.path === pr.repo);
@@ -288,8 +300,19 @@ export function HomePrs({ projects }: { projects: ProjectInfo[] }) {
                     {g.name}
                   </button>
                   <span className="text-[12px] text-faint">{g.root.replace(/^\/Users\/[^/]+/, "~")}</span>
-                  <span className="ml-auto text-[12px] text-dim">
-                    {g.items.length} PR{g.items.length === 1 ? "" : "s"}
+                  <span className="ml-auto flex items-center gap-2 shrink-0">
+                    <span className="text-[12px] text-dim">
+                      {g.items.length} PR{g.items.length === 1 ? "" : "s"}
+                    </span>
+                    <button
+                      className="inline-flex items-center gap-1 px-2 h-7 rounded-sm border border-accent/40 bg-accent-soft text-[12.5px] text-accent hover:border-accent transition-colors disabled:opacity-50"
+                      title={`Start one agent session in ${g.name} that looks at all ${g.items.length} PR${g.items.length === 1 ? "" : "s"} of this project at once (resolve conflicts, rebase, merge when green)`}
+                      disabled={!!busyKey}
+                      onClick={() => void fixProject(g)}
+                    >
+                      <Sparkles size={12} />
+                      {busyKey === `proj:${g.repo}` ? "Asking…" : `Fix all (${g.items.length})`}
+                    </button>
                   </span>
                 </div>
                 <ul className="px-2 pb-1.5 space-y-0.5">
