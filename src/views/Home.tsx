@@ -82,26 +82,30 @@ function ProjectRow({
         <Star size={14} className={bookmarked ? "fill-warn text-warn" : ""} />
       </button>
       <button
-        className="flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+        className="group/name flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
         onClick={onOpen}
       >
         {onStartAgent ? (
           <span
             role="button"
             tabIndex={-1}
-            className="shrink-0 rounded-sm hover:bg-accent-soft focus:bg-accent-soft transition-colors cursor-pointer"
+            className="shrink-0 inline-flex items-center justify-center p-1 rounded-md bg-accent-soft border border-accent/40 text-accent hover:bg-accent hover:text-bg hover:border-accent active:translate-y-px transition-colors cursor-pointer"
             title={`New ${agent ?? "agent"} session in ${p.name} — click to start it now`}
             onClick={(e) => {
               e.stopPropagation();
               onStartAgent();
             }}
           >
-            <AgentLogo agent={agent} size={16} className="shrink-0" />
+            <AgentLogo agent={agent} size={14} className="shrink-0" />
           </span>
         ) : (
           <AgentLogo agent={agent} size={16} className="shrink-0" />
         )}
-        <span className="text-[14.5px] text-text2 truncate">{p.name}</span>
+        {/* The name is its own click target (opens the project) — underline it
+            on hover so it's clear the name and the agent button are separate. */}
+        <span className="text-[14.5px] text-text2 truncate group-hover/name:underline underline-offset-2 decoration-accent/70">
+          {p.name}
+        </span>
         {p.dirty && <span className="w-2 h-2 rounded-full bg-warn shrink-0" />}
         <span className="mono text-[12.5px] text-faint truncate flex items-center gap-1 ml-auto">
           <GitBranch size={12} />
@@ -490,11 +494,11 @@ export function Home() {
                           <span
                             role="button"
                             tabIndex={-1}
-                            className="shrink-0 rounded-sm hover:bg-accent-soft transition-colors cursor-pointer"
+                            className="shrink-0 inline-flex items-center justify-center p-1 rounded-md bg-accent-soft border border-accent/40 text-accent hover:bg-accent hover:text-bg hover:border-accent active:translate-y-px transition-colors cursor-pointer"
                             title={`New ${config?.agent ?? "agent"} session in ${key} — click to start it now`}
                             onClick={() => startAgentSession(abs, agentForRoot(cfg, abs) || config?.agent || "claude")}
                           >
-                            <AgentLogo agent={config?.agent} size={16} />
+                            <AgentLogo agent={config?.agent} size={14} />
                           </span>
                           <select
                             className={selectCls}
