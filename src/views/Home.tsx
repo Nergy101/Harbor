@@ -23,7 +23,7 @@ import {
 const TRACKERS = ["linear", "azure-devops", "github"];
 
 
-/** Number of grid columns used by the Agents card at the current width. */
+/** Number of columns used by the Sessions card at the current width. */
 function useAgentCols(): number {
   const calc = () =>
     typeof window === "undefined"
@@ -32,9 +32,11 @@ function useAgentCols(): number {
         ? 1
         : window.innerWidth < 1050
           ? 2
-          : window.innerWidth < 1500
+          : window.innerWidth < 1250
             ? 3
-            : 4;
+            : window.innerWidth < 1500
+              ? 4
+              : 5;
   const [cols, setCols] = useState(calc);
   useEffect(() => {
     const onResize = () => setCols(calc());
@@ -44,7 +46,8 @@ function useAgentCols(): number {
   return cols;
 }
 
-const AGENTS_PER_COL = 5;
+/** Rows per column in the Sessions card. */
+const AGENTS_PER_COL = 3;
 
 const selectCls =
   "bg-panel2 border border-border rounded-sm text-[13px] text-muted px-2 py-1 hover:border-border-strong outline-none";
@@ -553,7 +556,7 @@ export function Home() {
               const shown = agentsExpanded ? running : running.slice(0, capacity);
               return (
                 <>
-                  <ul className="columns-1 min-[700px]:columns-2 min-[1050px]:columns-3 min-[1500px]:columns-4 gap-2">
+                  <ul className="columns-1 min-[700px]:columns-2 min-[1050px]:columns-3 min-[1250px]:columns-4 min-[1500px]:columns-5 gap-2">
                     {shown.map((s) => {
                       const project =
                         projects.find((p) => sessionBelongsTo(s.cwd, p.path, allPaths)) ?? null;
