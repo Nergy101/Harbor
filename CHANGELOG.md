@@ -4,6 +4,31 @@ All notable changes to Harbor are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); Harbor
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-15
+
+### Added
+
+- Sessions card on top with working/idle/needs-attention states, in-app notification centre, popover hints, session restore, stop-all, user's own shell (fish) for shell sessions
+
+### Changed
+
+- Home: Recent activity capped at 10 per page with pagination controls (Prev / page x of N / Next, range '1-10 of 23'); all_history keeps up to 200 entries. Bookmarked Folders: clickable agent button (starts a new agent session in the root) with underlined folder name like project rows
+- Home Folders/Bookmarked rows: agent icon is now an obvious button (accent-soft bg, rounded-md, border, hover invert); project/folder name is underlined on hover to show it's a separate click target (opens the project)
+- Home Folders/Bookmarked: the agent logo on a project row is now a button that starts a new agent session (the project's configured agent) immediately in its own Sessions tab; same on the folder header logo (starts the folder's agent in the folder root)
+- Terminal: switch xterm to the canvas renderer (xterm-addon-canvas) — its built-in custom glyphs draw block elements full-cell, so Claude Code's startup block logo (▐▛███▛█ with black-background cutout) joins up seamlessly instead of showing black seams between the rows (the DOM renderer's Menlo block glyphs don't fill the 1.25 line height). Canvas addon is disposed before term.dispose() (xterm 5.3 throws in its auto-dispose)
+- Claude Code logo back to the robot mark (svgl claude-code.svg), redrawn on a clean 24×24 integer pixel grid so it renders crisp at 12–16 px (the original's fractional coords 1.487/3.102/5.949 blurred into a blob); crispEdges
+- Claude Code logo: use the official Claude starburst (claude.com/icon.svg — the favicon of the Claude Code site) instead of svgl's pixel-art claude-code.svg, whose chunked 24-unit glyph turns to mush at 12–16 px; drop crispEdges (smooth vector again)
+- AgentLogo: fixed-size non-shrinking wrapper (logos can no longer be squished by flex siblings), crispEdges for the pixel-art Claude Code mark; no fake default 'claude' logo flash before the config loads (display sites pass null until cfg arrives)
+- Home Sessions card: 5 rows per column, filled column-major (CSS grid with grid-auto-flow: column; first 5 in column 1, next 5 in column 2, …)
+- Home Sessions card: up to 5 columns × 3 rows (capacity = cols × 3; 5th column from 1500px)
+- Needs attention: 'Let agent decide and clean up' starts ONE session per folder root (in the main folder, with context for all its projects) instead of one per repo; Sessions card rows wrap buttons instead of letting the name crush/overlap them
+
+### Fixed
+
+- Pull requests: per-project 'Fix all (N)' button — one agent session in that repo looking at all its open PRs at once
+- Pull requests: new Home card listing open PRs across projects (gh pr list: mergeable/conflicts, CI checks, draft, bot badge); per-PR Open/Fix/Merge buttons; 'Fix dependabot PRs' / 'Fix renovate PRs' header buttons (one agent session per folder root with the bot-PR context; agent_task kind 'prs' with conflict-resolution/rebase/squash-merge guidance); list_all_prs + merge_pr commands, prs.rs module
+- Fix empty terminal after 'Go into'/re-attach: buffer the last 512 KB of PTY output per session in the backend (seq-numbered chunks) and replay it in XTermView on attach, deduped against live events by seq — output produced while the Sessions view was unmounted is no longer lost
+
 ## [0.1.5] - 2026-12-15
 
 ### Changed
