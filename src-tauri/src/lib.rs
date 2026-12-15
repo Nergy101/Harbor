@@ -11,6 +11,7 @@ mod db;
 mod git;
 mod indexer;
 mod procs;
+mod prs;
 
 use adapters::Board as _;
 use procs::SharedProcs;
@@ -658,6 +659,11 @@ async fn agent_task(
                 rows.join("\n")
             )
         }
+        "prs" => {
+            format!(
+                "You are helping me get pull requests merged across the repositories under {cwd}."
+            )
+        }
         other => return Err(format!("unknown agent task kind: {other}")),
     };
     let mut prompt = prompt;
@@ -667,6 +673,10 @@ async fn agent_task(
                 .push_str("\n\nHere are the repositories under this folder that need attention:\n");
             prompt.push_str(extra_ctx);
             prompt.push_str("\n\nGo through each of these repositories, one by one (cd into it): inspect the uncommitted changes / ahead / behind state and clean it up the same careful way — commit with sensible message(s), sync with upstream if safe (never force-push, never reset or discard work), push if ahead — and leave it clean and synced. Skip any repository that is already clean and in sync. Report what you did per repository at the end.");
+        } else if kind == "prs" {
+            prompt.push_str("\n\nPull requests to fix:\n");
+            prompt.push_str(extra_ctx);
+            prompt.push_str(prs::FIX_PRS_GUIDANCE);
         } else {
             prompt.push_str("\n\nContext from Harbor (worktrees across all projects):\n");
             prompt.push_str(extra_ctx);
@@ -696,6 +706,7 @@ async fn agent_task(
         "ask" => format!("ask agent about {}", display_name),
         "decide" => format!("clean up {}", display_name),
         "worktrees" => format!("which worktrees to remove ({})", display_name),
+        "prs" => format!("fix pull requests ({})", display_name),
         _ => format!("agent task ({})", display_name),
     });
     record_history(&state.db, &agent, &cwd, goal.as_deref());
@@ -1031,6 +1042,56 @@ async fn all_worktrees(state: State<'_, AppState>) -> Result<Vec<WorktreeOvervie
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Open pull requests across every project (via the GitHub CLI `gh`). Repos
+/// without a GitHub remote (or where gh isn't authenticated) are skipped.
+#[tauri::command]
+async fn list_all_prs(state: State<'_, AppState>) -> Result<Vec<prs::PrInfo>, String> {
+    let projects = state.db.all_projects().map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        // Query repos in parallel — each `gh pr list` takes ~0.5–1 s.
+        let results: Vec<Result<Vec<prs::PrInfo>, String>> = std::thread::scope(|s| {
+            let handles: Vec<_> = projects
+                .iter()
+                .map(|p| {
+                    let path = std::path::PathBuf::from(&p.path);
+                    let name = p.name.clone();
+                    s.spawn(move || prs::list_prs(&path, &name).map_err(|e| e.to_string()))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err("pr list thread panicked".into()))
+                })
+                .collect()
+        });
+        let mut out: Vec<prs::PrInfo> = results.into_iter().flatten().flatten().collect();
+        // Conflicting first, then bot PRs, then newest activity.
+        out.sort_by(|a, b| {
+            let rank = |p: &prs::PrInfo| {
+                ((p.mergeable == "CONFLICTING") as u8) * 2 + (p.bot.is_some() as u8)
+            };
+            rank(b)
+                .cmp(&rank(a))
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+                .then_with(|| a.repo_name.cmp(&b.repo_name))
+        });
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Squash-merge a pull request (falls back to a merge commit).
+#[tauri::command]
+async fn merge_pr(path: String, number: u64) -> Result<String, String> {
+    let repo = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || prs::merge_pr(&repo, number).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Full session history across every project, newest first (capped).
@@ -1380,6 +1441,8 @@ pub fn run() {
             all_worktrees,
             all_history,
             clear_history,
+            list_all_prs,
+            merge_pr,
             list_presets,
             set_presets,
         ])

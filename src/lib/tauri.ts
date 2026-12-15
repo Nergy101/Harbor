@@ -183,6 +183,27 @@ export interface AgentModeDef {
   name: string;
   args: string;
 }
+export interface PrInfo {
+  /** Project path (absolute). */
+  repo: string;
+  repo_name: string;
+  number: number;
+  title: string;
+  author: string;
+  /** "dependabot" | "renovate" when authored by a dependency bot. */
+  bot: string | null;
+  url: string;
+  head_ref: string;
+  base_ref: string;
+  draft: boolean;
+  /** MERGEABLE | CONFLICTING | UNKNOWN */
+  mergeable: string;
+  /** passing | failing | pending | none */
+  checks: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface AgentModesInfo {
   agent: string;
   choices: AgentModeOption[];
@@ -280,9 +301,11 @@ export const api = {
     invoke<void>("set_integration", { name, enabled }),
   beginWorkPlan: (repoPath: string, number: string) =>
     invoke<BeginWorkResult>("begin_work_plan", { repoPath, number }),
+  listAllPrs: () => invoke<PrInfo[]>("list_all_prs"),
+  mergePr: (path: string, number: number) => invoke<string>("merge_pr", { path, number }),
   agentTask: (
     cwd: string,
-    kind: "ask" | "decide" | "worktrees",
+    kind: "ask" | "decide" | "worktrees" | "prs",
     rootKey?: string,
     context?: string,
   ) =>

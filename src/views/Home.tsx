@@ -10,6 +10,7 @@ import { AddRootButton } from "@/shell/AddRootButton";
 import { HomeOverview } from "@/views/HomeOverview";
 import { HomeQuickActions } from "@/views/HomeQuickActions";
 import { HomeWorktrees } from "@/views/HomeWorktrees";
+import { HomePrs } from "@/views/HomePrs";
 import { AgentLogo } from "@/shell/AgentLogo";
 import { agentsWithExtras } from "@/lib/agentCatalog";
 import {
@@ -694,6 +695,9 @@ export function Home() {
             <HomeQuickActions projects={projects} />
           )}
         </BentoCard>
+
+        {/* Pull requests — open PRs across projects, with bot-PR fix buttons */}
+        <HomePrs projects={projects} />
 
         {/* Worktrees — full width at the bottom, grouped per configured folder */}
         <HomeWorktrees projects={projects} />
