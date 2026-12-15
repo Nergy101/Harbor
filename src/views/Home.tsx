@@ -59,12 +59,15 @@ function ProjectRow({
   bookmarked,
   onToggleBookmark,
   onOpen,
+  onStartAgent,
 }: {
   p: ProjectInfo;
   agent: string | null;
   bookmarked: boolean;
   onToggleBookmark: () => void;
   onOpen: () => void;
+  /** Start a new agent session (the project's configured agent) and jump into its tab. */
+  onStartAgent?: () => void;
 }) {
   return (
     <div className="flex items-center gap-1.5 group min-w-0">
@@ -82,7 +85,22 @@ function ProjectRow({
         className="flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
         onClick={onOpen}
       >
-        <AgentLogo agent={agent} size={16} className="shrink-0" />
+        {onStartAgent ? (
+          <span
+            role="button"
+            tabIndex={-1}
+            className="shrink-0 rounded-sm hover:bg-accent-soft focus:bg-accent-soft transition-colors cursor-pointer"
+            title={`New ${agent ?? "agent"} session in ${p.name} — click to start it now`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onStartAgent();
+            }}
+          >
+            <AgentLogo agent={agent} size={16} className="shrink-0" />
+          </span>
+        ) : (
+          <AgentLogo agent={agent} size={16} className="shrink-0" />
+        )}
         <span className="text-[14.5px] text-text2 truncate">{p.name}</span>
         {p.dirty && <span className="w-2 h-2 rounded-full bg-warn shrink-0" />}
         <span className="mono text-[12.5px] text-faint truncate flex items-center gap-1 ml-auto">
@@ -237,6 +255,22 @@ export function Home() {
   };
 
   const { pushToast } = useHarbor();
+
+  /** Start a new agent session (the project's/folder's configured agent) in
+   *  `dir` and jump straight into its Sessions tab. */
+  const startAgentSession = (dir: string, agent: string, project?: ProjectInfo | null) => {
+    api
+      .spawnAgent(agent, dir, [])
+      .then((id) => {
+        qc.invalidateQueries({ queryKey: ["sessions"] });
+        if (project) selectProject(project);
+        else selectRoot(dir);
+        setFocusSessionId(id);
+        setFocusTab("sessions");
+        setMode("focus");
+      })
+      .catch((e) => pushToast(`Could not start ${agent}: ${String(e)}`, "error"));
+  };
   const updateRoot = async (
     key: string,
     tracker: string | null,
@@ -332,6 +366,7 @@ export function Home() {
                         bookmarked
                         onToggleBookmark={() => onToggleBookmark(p.path)}
                         onOpen={() => selectProject(p)}
+                        onStartAgent={() => startAgentSession(p.path, agentForProject(cfg, p), p)}
                       />
                     ))}
                   </div>
@@ -452,7 +487,15 @@ export function Home() {
                           ))}
                         </select>
                         <span className="inline-flex items-center gap-1.5">
-                          <AgentLogo agent={config?.agent} size={16} />
+                          <span
+                            role="button"
+                            tabIndex={-1}
+                            className="shrink-0 rounded-sm hover:bg-accent-soft transition-colors cursor-pointer"
+                            title={`New ${config?.agent ?? "agent"} session in ${key} — click to start it now`}
+                            onClick={() => startAgentSession(abs, agentForRoot(cfg, abs) || config?.agent || "claude")}
+                          >
+                            <AgentLogo agent={config?.agent} size={16} />
+                          </span>
                           <select
                             className={selectCls}
                             value={config?.agent ?? ""}
@@ -492,6 +535,7 @@ export function Home() {
                                 bookmarked={bookmarks.includes(p.path)}
                                 onToggleBookmark={() => onToggleBookmark(p.path)}
                                 onOpen={() => selectProject(p)}
+                                onStartAgent={() => startAgentSession(p.path, agentForProject(cfg, p), p)}
                               />
                             ))}
                           </div>
