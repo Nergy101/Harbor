@@ -64,7 +64,7 @@ export interface VirtualRow<T> {
 
 export interface VirtualList<T> {
   /** Attach to the scrollable container. */
-  ref: RefObject<HTMLDivElement | null>;
+  ref: RefObject<HTMLDivElement>;
   /** Rows to render (already windowed), with absolute positions. */
   rows: Array<VirtualRow<T>>;
   /** Total height — set as the inner spacer's height. */
@@ -88,7 +88,7 @@ export function useVirtualList<T>(
   rowHeight: number | ((item: T, index: number) => number),
   overscan = 6,
 ): VirtualList<T> {
-  const ref = useRef<HTMLDivElement | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportH, setViewportH] = useState(0);
 
