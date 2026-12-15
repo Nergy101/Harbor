@@ -4,6 +4,18 @@ All notable changes to Harbor are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); Harbor
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-15
+
+### Added
+
+- Project cards with git host logo + repo (GitHub, Azure DevOps, GitLab, Codeberg, Gitea, Forgejo, Bitbucket), rich project hover card, Tab path completion in text inputs, terminal focus on tab switch
+- 10 improvements across backend structure, tests, and UX
+
+### Fixed
+
+- Procs::spawn is generic over the Tauri runtime (smoke test uses a mock app); correct rename record in numstat test
+- Virtual list ref type (React 18 RefObject) so type-check passes
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
