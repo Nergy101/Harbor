@@ -24,20 +24,21 @@ import {
 const TRACKERS = ["linear", "azure-devops", "github"];
 
 
+/** Most columns the Sessions card ever shows. */
+const MAX_AGENT_COLS = 4;
+
 /** Number of columns used by the Sessions card at the current width. */
 function useAgentCols(): number {
   const calc = () =>
     typeof window === "undefined"
-      ? 4
+      ? MAX_AGENT_COLS
       : window.innerWidth < 700
         ? 1
         : window.innerWidth < 1050
           ? 2
           : window.innerWidth < 1250
             ? 3
-            : window.innerWidth < 1500
-              ? 4
-              : 5;
+            : MAX_AGENT_COLS;
   const [cols, setCols] = useState(calc);
   useEffect(() => {
     const onResize = () => setCols(calc());
@@ -72,8 +73,8 @@ function ProjectRow({
   return (
     <div className="flex items-center gap-1.5 group min-w-0">
       <button
-        className="p-1 rounded-sm text-faint hover:text-warn transition-colors shrink-0"
-        title={bookmarked ? "Remove bookmark" : "Bookmark project"}
+        className="p-1.5 rounded-sm text-faint hover:text-warn hover:bg-panel2 transition-colors shrink-0"
+        title={bookmarked ? "Remove bookmark — drops it from the Bookmarked card" : "Bookmark project — pins it to the Bookmarked card"}
         onClick={(e) => {
           e.stopPropagation();
           onToggleBookmark();
@@ -82,7 +83,7 @@ function ProjectRow({
         <Star size={14} className={bookmarked ? "fill-warn text-warn" : ""} />
       </button>
       <button
-        className="group/name flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+        className="group/name flex items-center gap-2.5 flex-1 min-w-0 min-h-[42px] text-left px-2.5 py-2 rounded-sm bg-panel2/30 border border-border/70 hover:bg-panel2 hover:border-border-strong transition-colors"
         onClick={onOpen}
       >
         {onStartAgent ? (
@@ -309,7 +310,7 @@ export function Home() {
           }
         >
           {scanLoading || bookmarksLoading ? (
-            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-3 gap-y-2">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="flex items-center gap-2 px-1.5 py-1">
                   <Spinner size={11} />
@@ -326,25 +327,39 @@ export function Home() {
               {bookmarkedRoots.length > 0 && (
                 <div>
                   <div className="text-[12px] uppercase tracking-wide text-faint mb-1.5">Folders</div>
-                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-3 gap-y-2">
                     {bookmarkedRoots.map((abs) => {
                       const label = abs.replace(/^\/Users\/[^/]+/, "~");
                       return (
                         <div key={abs} className="flex items-center gap-1.5 group min-w-0">
                           <button
                             className="p-1 rounded-sm text-warn hover:text-warn transition-colors shrink-0"
-                            title="Remove bookmark"
+                            title="Remove bookmark — drops this folder from the Bookmarked card"
                             onClick={() => onToggleBookmark(abs)}
                           >
                             <Star size={14} className="fill-warn text-warn" />
                           </button>
                           <button
-                            className="flex items-center gap-2 flex-1 min-w-0 text-left px-2 py-1.5 rounded-sm hover:bg-panel2 border border-transparent hover:border-border transition-colors"
+                            className="group/name flex items-center gap-2.5 flex-1 min-w-0 min-h-[42px] text-left px-2.5 py-2 rounded-sm bg-panel2/30 border border-border/70 hover:bg-panel2 hover:border-border-strong transition-colors"
                             title={`Open a shell session in ${abs}`}
                             onClick={() => openRootSession(abs)}
                           >
-                            <AgentLogo agent={cfg ? agentForRoot(cfg, abs) : null} size={16} className="shrink-0" />
-                            <span className="mono text-[14.5px] text-text2 truncate">{label}</span>
+                            {/* Agent chip: starts a new agent session in the folder root */}
+                            <span
+                              role="button"
+                              tabIndex={-1}
+                              className="shrink-0 inline-flex items-center justify-center p-1 rounded-md bg-accent-soft border border-accent/40 text-accent hover:bg-accent hover:text-bg hover:border-accent active:translate-y-px transition-colors cursor-pointer"
+                              title={`New ${agentForRoot(cfg, abs)} session in ${label} — click to start it now`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                startAgentSession(abs, agentForRoot(cfg, abs));
+                              }}
+                            >
+                              <AgentLogo agent={cfg ? agentForRoot(cfg, abs) : null} size={14} className="shrink-0" />
+                            </span>
+                            <span className="mono text-[14.5px] text-text2 truncate group-hover/name:underline underline-offset-2 decoration-accent/70">
+                              {label}
+                            </span>
                             <span className="ml-auto text-[12px] text-faint shrink-0">folder</span>
                           </button>
                         </div>
@@ -354,14 +369,14 @@ export function Home() {
                 </div>
               )}
               {bookmarkedRoots.length > 0 && bookmarked.length > 0 && (
-                <div className="border-t border-border my-3" />
+                <div className="border-t border-border-strong my-4" />
               )}
               {bookmarked.length > 0 && (
                 <div>
                   {bookmarkedRoots.length > 0 && (
                     <div className="text-[12px] uppercase tracking-wide text-faint mb-1.5">Projects</div>
                   )}
-                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-3 gap-y-2">
                     {bookmarked.map((p) => (
                       <ProjectRow
                         key={p.path}
@@ -388,7 +403,7 @@ export function Home() {
           action={<AddRootButton compact />}
         >
           {scanLoading || cfgLoading ? (
-            <ul className="space-y-2">
+            <ul className="space-y-3">
               {Array.from({ length: 2 }).map((_, i) => (
                 <li key={i} className="rounded-sm border border-border/70 bg-panel2/40 p-2">
                   <div className="flex items-center gap-2 mb-1.5">
@@ -447,13 +462,13 @@ export function Home() {
                 );
               })}
             </div>
-            <ul className="space-y-2">
+            <ul className="space-y-3">
               {rootEntries.map(({ key, abs, config, projects: list }) => {
                 const open = expandedFolders[key] ?? true;
                 const showAll = expandedList[key] ?? false;
                 const shown = showAll ? list : list.slice(0, 8);
                 return (
-                  <li key={key} className="rounded-sm border border-border/70 bg-panel2/40">
+                  <li key={key} className="rounded-sm border border-border bg-panel2/40">
                     <div className="flex items-center gap-2 px-2.5 py-2 flex-wrap">
                       <button
                         className="flex items-center gap-1.5 text-left min-w-0"
@@ -530,7 +545,7 @@ export function Home() {
                         {list.length === 0 ? (
                           <p className="text-dim text-[13px] px-1">No git projects in this folder.</p>
                         ) : (
-                          <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-2 gap-y-1">
+                          <div className="grid grid-cols-1 min-[560px]:grid-cols-2 min-[1050px]:grid-cols-3 min-[1500px]:grid-cols-4 gap-x-3 gap-y-2">
                             {shown.map((p) => (
                               <ProjectRow
                                 key={p.path}
@@ -603,9 +618,10 @@ export function Home() {
               const allPaths = projects.map((p) => p.path);
               const capacity = agentCols * AGENTS_PER_COL;
               const shown = agentsExpanded ? running : running.slice(0, capacity);
-              // Column-major grid: each column holds `rows` entries top to bottom
-              // (first 5 in column 1, the next 5 in column 2, …).
-              const rows = Math.max(1, Math.ceil(shown.length / agentCols));
+              // Column-major grid: column 1 fills with AGENTS_PER_COL entries before
+              // column 2 starts, and so on. Rows only grow past that once the list is
+              // expanded beyond the capacity.
+              const rows = Math.max(AGENTS_PER_COL, Math.ceil(shown.length / agentCols));
               return (
                 <>
                   <ul

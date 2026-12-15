@@ -1104,7 +1104,7 @@ async fn all_history(state: State<'_, AppState>) -> Result<Vec<HistoryEntry>, St
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
     list.reverse();
-    list.truncate(40);
+    list.truncate(200);
     Ok(list)
 }
 

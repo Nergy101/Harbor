@@ -107,6 +107,8 @@ export function HomeOverview({
     } = useHarbor();
   const qc = useQueryClient();
   const [agentBusy, setAgentBusy] = useState<string | null>(null);
+  // Recent activity pagination: 10 per page.
+  const [histPage, setHistPage] = useState(1);
 
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const { data: sessions } = useQuery({ queryKey: ["sessions"], queryFn: api.listSessions, refetchInterval: 3000 });
@@ -535,45 +537,83 @@ export function HomeOverview({
             No agent sessions yet. Start one from a project's Sessions tab and it shows here.
           </p>
         ) : (
-          <ul className="space-y-1">
-            {history.slice(0, 10).map((h, i) => {
-              const owner = projectOf(h.cwd);
-              return (
-                <li key={`${h.cli}-${h.started_at}-${i}`} className="flex items-center gap-2 py-1 min-w-0">
-                  <AgentLogo agent={h.cli} size={16} className="shrink-0" />
-                  <span className="mono text-[13px] text-text2 shrink-0">{h.cli}</span>
-                  <span className="text-[14px] text-muted truncate min-w-0">{owner?.name ?? h.cwd}</span>
-                  {h.goal && <span className="text-[12.5px] text-faint truncate min-w-0">— {h.goal}</span>}
-                  <span className="ml-auto text-[12px] text-dim shrink-0 tabular-nums text-right w-[52px]">{timeAgo(h.started_at)}</span>
-                  <span className="flex items-center gap-1 shrink-0">
-                    {/* Fixed-width action slots so rows align regardless of agent capabilities */}
-                    {isAgentCli(h.cli) ? (
-                      <button
-                        className={`${btn} w-[74px] justify-center`}
-                        title={`Reopen: ${h.cli} --continue`}
-                        onClick={() => resume(h.cli, h.cwd, false)}
-                      >
-                        <RotateCcw size={12} /> Reopen
-                      </button>
-                    ) : (
-                      <span className="w-[74px] inline-flex justify-center text-[11px] text-dim">shell</span>
-                    )}
-                    {h.cli.includes("claude") ? (
-                      <button
-                        className={iconBtn}
-                        title="Fork: claude --continue --fork-session"
-                        onClick={() => resume(h.cli, h.cwd, true)}
-                      >
-                        <Split size={12} />
-                      </button>
-                    ) : (
-                      <span className="w-[26px] inline-block" aria-hidden="true" />
-                    )}
+          (() => {
+            const PER_PAGE = 10;
+            const pageCount = Math.max(1, Math.ceil(history.length / PER_PAGE));
+            const page = Math.min(Math.max(1, histPage), pageCount);
+            const pageItems = history.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+            return (
+              <>
+                <ul className="space-y-1">
+                  {pageItems.map((h, i) => {
+                    const owner = projectOf(h.cwd);
+                    return (
+                      <li key={`${h.cli}-${h.started_at}-${(page - 1) * PER_PAGE + i}`} className="flex items-center gap-2 py-1 min-w-0">
+                        <AgentLogo agent={h.cli} size={16} className="shrink-0" />
+                        <span className="mono text-[13px] text-text2 shrink-0">{h.cli}</span>
+                        <span className="text-[14px] text-muted truncate min-w-0">{owner?.name ?? h.cwd}</span>
+                        {h.goal && <span className="text-[12.5px] text-faint truncate min-w-0">— {h.goal}</span>}
+                        <span className="ml-auto text-[12px] text-dim shrink-0 tabular-nums text-right w-[52px]">{timeAgo(h.started_at)}</span>
+                        <span className="flex items-center gap-1 shrink-0">
+                          {/* Fixed-width action slots so rows align regardless of agent capabilities */}
+                          {isAgentCli(h.cli) ? (
+                            <button
+                              className={`${btn} w-[74px] justify-center`}
+                              title={`Reopen: ${h.cli} --continue`}
+                              onClick={() => resume(h.cli, h.cwd, false)}
+                            >
+                              <RotateCcw size={12} /> Reopen
+                            </button>
+                          ) : (
+                            <span className="w-[74px] inline-flex justify-center text-[11px] text-dim">shell</span>
+                          )}
+                          {h.cli.includes("claude") ? (
+                            <button
+                              className={iconBtn}
+                              title="Fork: claude --continue --fork-session"
+                              onClick={() => resume(h.cli, h.cwd, true)}
+                            >
+                              <Split size={12} />
+                            </button>
+                          ) : (
+                            <span className="w-[26px] inline-block" aria-hidden="true" />
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {/* Pagination controls (10 per page) */}
+                <div className="mt-3 pt-2 border-t border-border/60 flex items-center justify-between gap-2 text-[12.5px] text-dim">
+                  <span>
+                    {page * PER_PAGE - PER_PAGE + 1}–{Math.min(page * PER_PAGE, history.length)} of{" "}
+                    {history.length}
                   </span>
-                </li>
-              );
-            })}
-          </ul>
+                  <span className="flex items-center gap-1">
+                    <button
+                      className={`${btn} !px-2`}
+                      title="Previous page"
+                      disabled={page <= 1}
+                      onClick={() => setHistPage(page - 1)}
+                    >
+                      ‹ Prev
+                    </button>
+                    <span className="px-1.5 tabular-nums text-muted">
+                      {page} / {pageCount}
+                    </span>
+                    <button
+                      className={`${btn} !px-2`}
+                      title="Next page"
+                      disabled={page >= pageCount}
+                      onClick={() => setHistPage(page + 1)}
+                    >
+                      Next ›
+                    </button>
+                  </span>
+                </div>
+              </>
+            );
+          })()
         )}
       </BentoCard>
 
