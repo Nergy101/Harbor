@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Debug, Clone, Serialize)]
@@ -30,6 +30,60 @@ pub enum SessionStatus {
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// PATH used for spawned CLIs/shells. A GUI-launched macOS app gets a minimal
+/// PATH (`/usr/bin:/bin:/usr/sbin:/sbin`) that misses Homebrew, `~/.local/bin`,
+/// nvm/fnm, cargo, … — so spawning `claude` / `vibe` fails with "not found".
+/// Ask the user's login shell for its PATH once and merge it with the common
+/// bin dirs (also outside macOS, harmlessly).
+pub fn user_path() -> &'static str {
+    static PATH: OnceLock<String> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let mut parts: Vec<String> = Vec::new();
+        let push = |p: &str, parts: &mut Vec<String>| {
+            let p = p.trim();
+            if !p.is_empty() && !parts.iter().any(|x| x == p) {
+                parts.push(p.to_string());
+            }
+        };
+        // 1) The login shell's PATH (picks up .zprofile/.zshrc/.bash_profile
+        //    additions: Homebrew shellenv, nvm, fnm, bun, cargo, …).
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+        if let Ok(out) = std::process::Command::new(&shell)
+            .args(["-ilc", "printf '%s' \"$PATH\""])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for p in text.split(':') {
+                push(p, &mut parts);
+            }
+        }
+        // 2) The current process PATH.
+        if let Ok(cur) = std::env::var("PATH") {
+            for p in cur.split(':') {
+                push(p, &mut parts);
+            }
+        }
+        // 3) Well-known user bin dirs (fallback when the shell probe fails).
+        let home = dirs::home_dir().unwrap_or_default();
+        for p in [
+            "/opt/homebrew/bin".to_string(),
+            "/opt/homebrew/sbin".to_string(),
+            "/usr/local/bin".to_string(),
+            home.join(".local/bin").display().to_string(),
+            home.join(".cargo/bin").display().to_string(),
+            home.join(".bun/bin").display().to_string(),
+            home.join(".deno/bin").display().to_string(),
+            home.join(".npm-global/bin").display().to_string(),
+            home.join("go/bin").display().to_string(),
+        ] {
+            push(&p, &mut parts);
+        }
+        parts.join(":")
+    })
+}
 
 pub struct Procs {
     sessions: Mutex<HashMap<u64, SessionHandle>>,
@@ -103,6 +157,11 @@ impl Procs {
         // GUI-launched apps don't inherit a usable TERM; xterm needs this.
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        // …and a GUI-launched app (Finder/Dock) gets a minimal PATH without
+        // Homebrew / ~/.local/bin / nvm, so agent CLIs (claude, vibe, …) were
+        // "not found" when started from /Applications. Give children the
+        // login shell's PATH.
+        cmd.env("PATH", user_path());
 
         let pair = portable_pty::native_pty_system()
             .openpty(PtySize {
